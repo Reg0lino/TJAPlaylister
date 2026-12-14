@@ -1,0 +1,53 @@
+# Python virtual environments
+.venv/
+venv/
+env/
+
+# Python bytecode and caches
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Test, type-checker, and linter caches / output
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.tox/
+.nox/
+.coverage
+.coverage.*
+htmlcov/
+
+# Local databases and SQLite sidecar files
+*.db
+*.sqlite
+*.sqlite3
+*-wal
+*-shm
+
+# Local audit reports (the audit scripts can regenerate these)
+tja_playlister_source_audit.json
+tja_playlister_integrity_report.json
+
+# Temporary files and patch backups
+*.tmp
+*.log
+*.bak
+*.bak.*
+
+# Downloaded patch bundles and local archives
+*.zip
+
+# Qt generated caches
+.qmlcache/
+qmlcache/
+*.qmlc
+*.jsc
+
+# Build output
+build/
+dist/
+
+# Windows Explorer metadata
+Thumbs.db
+Desktop.ini

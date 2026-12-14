@@ -1,0 +1,1376 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import QtQuick.Dialogs
+
+ApplicationWindow {
+    id: window
+    width: 1540
+    height: 940
+    minimumWidth: 1120
+    minimumHeight: 720
+    visible: true
+    title: "TJAPlaylister"
+    color: "#050607"
+
+    property color panel: "#090b0d"
+    property color panelAlt: "#0d1013"
+    property color line: "#30373e"
+    property color muted: "#8b969f"
+    property color textMain: "#e8edf1"
+    property color taikoRed: "#ed3b3b"
+    property color blue: "#68aef5"
+    property real baseFontScale: 1.12
+    property real uiZoom: bridge.uiZoom
+
+    function listText(values, fallback) {
+        if (values === undefined || values === null || values.length === 0)
+            return fallback
+        return values.join(" · ")
+    }
+
+    function categoryDisplayName(value) {
+        const name = String(value || "Other")
+        return name === "Children & Folk" ? "Kids/Folk" : name
+    }
+
+    // Palette is inspired by the in-game category menu. Fills are deliberately
+    // deepened from the supplied swatches so pale outlined text remains readable.
+    function categoryFillColor(value) {
+        switch (categoryDisplayName(value)) {
+        case "Pop": return "#216069"
+        case "Anime": return "#804768"
+        case "Vocaloid": return "#676A78"
+        case "Kids/Folk": return "#806000"
+        case "Variety": return "#0C631E"
+        case "Classical": return "#635F00"
+        case "Game Music": return "#275A7E"
+        case "Namco Original": return "#803915"
+        default: return "#3F464E"
+        }
+    }
+
+    function categoryBorderColor(value) {
+        switch (categoryDisplayName(value)) {
+        case "Pop": return "#AAE3EB"
+        case "Anime": return "#FFCDEB"
+        case "Vocaloid": return "#E8E9F1"
+        case "Kids/Folk": return "#FFE38C"
+        case "Variety": return "#99E6A7"
+        case "Classical": return "#E7E38C"
+        case "Game Music": return "#A8D8F2"
+        case "Namco Original": return "#FFBF9E"
+        default: return "#A5AFB8"
+        }
+    }
+
+    function categoryOutlineColor(value) {
+        switch (categoryDisplayName(value)) {
+        case "Pop": return "#081D21"
+        case "Anime": return "#24101D"
+        case "Vocaloid": return "#171820"
+        case "Kids/Folk": return "#241B00"
+        case "Variety": return "#041A09"
+        case "Classical": return "#1B1A00"
+        case "Game Music": return "#091B29"
+        case "Namco Original": return "#241006"
+        default: return "#11151A"
+        }
+    }
+
+    function difficultyText(levels) {
+        const names = ["EASY", "NORMAL", "HARD", "ONI", "EDIT"]
+        const values = String(levels || "").split(",")
+        const parts = []
+        for (let i = 0; i < values.length && i < names.length; i++) {
+            const level = Number(values[i])
+            if (Number.isFinite(level) && level >= 0)
+                parts.push(names[i] + " " + level)
+        }
+        return parts.length ? parts.join(" · ") : "No difficulty data"
+    }
+
+    Dialog {
+        id: bulkSelectWarning
+        modal: true
+        title: "Select a large number of songs?"
+        standardButtons: Dialog.Yes | Dialog.Cancel
+        anchors.centerIn: parent
+        width: 460
+        background: Rectangle { color: "#17090b"; border.color: window.taikoRed; border.width: 2; radius: 0 }
+        contentItem: ColumnLayout {
+            spacing: 9
+            Text {
+                text: "LARGE SELECTION"
+                color: window.taikoRed
+                font.pixelSize: Math.round(20 * window.baseFontScale)
+                font.bold: true
+                font.letterSpacing: 1
+            }
+            Text {
+                Layout.fillWidth: true
+                text: "This will select " + bridge.visibleSelectableCount + " visible charts. Large selections can be harder to review. Continue?"
+                color: window.textMain
+                wrapMode: Text.WordWrap
+                font.pixelSize: Math.round(14 * window.baseFontScale)
+            }
+        }
+        onAccepted: bridge.selectVisibleSongs()
+    }
+
+    Dialog {
+        id: audioChoiceDialog
+        modal: true
+        title: "Choose audio file"
+        standardButtons: Dialog.Cancel
+        anchors.centerIn: parent
+        width: 500
+        height: 380
+        contentItem: ListView {
+            id: audioCandidatesList
+            clip: true
+            model: bridge.audioCandidates
+            spacing: 2
+            delegate: ItemDelegate {
+                width: audioCandidatesList.width
+                height: 42
+                text: modelData
+                onClicked: {
+                    bridge.openAudioCandidate(index)
+                    audioChoiceDialog.close()
+                }
+                background: Rectangle { color: highlighted ? "#251619" : "#090c0f"; border.color: window.line; border.width: 1 }
+                contentItem: Text {
+                    text: modelData
+                    color: window.textMain
+                    font.pixelSize: Math.round(13 * window.baseFontScale)
+                    verticalAlignment: Text.AlignVCenter
+                    elide: Text.ElideMiddle
+                }
+            }
+        }
+    }
+
+    Shortcut { sequence: "Ctrl+="; onActivated: bridge.setUiZoom(bridge.uiZoom + 0.1) }
+    Shortcut { sequence: "Ctrl+-"; onActivated: bridge.setUiZoom(bridge.uiZoom - 0.1) }
+    Shortcut { sequence: "Ctrl+0"; onActivated: bridge.setUiZoom(1.0) }
+
+    Timer {
+        id: searchDebounce
+        interval: 180
+        repeat: false
+        onTriggered: bridge.setSearch(searchField.text)
+    }
+
+    FolderDialog {
+        id: songsFolderDialog
+        title: "Choose your YataiDON Songs folder"
+        onAccepted: bridge.chooseSongsRoot(selectedFolder.toLocalFile())
+    }
+
+    Dialog {
+        id: deleteDialog
+        modal: true
+        title: "Delete playlist?"
+        standardButtons: Dialog.Yes | Dialog.Cancel
+        anchors.centerIn: parent
+        width: 420
+        contentItem: Item {
+            implicitHeight: 72
+            Text {
+                anchors.fill: parent
+                anchors.margins: 16
+                text: "This removes the playlist's box.def and song_list.txt. Unrelated files in the folder are preserved."
+                color: window.textMain
+                wrapMode: Text.WordWrap
+            }
+        }
+        onAccepted: bridge.deletePlaylist()
+    }
+
+    Dialog {
+        id: unloadAllDialog
+        modal: true
+        title: "Unload all playlist tracks?"
+        standardButtons: Dialog.Yes | Dialog.Cancel
+        anchors.centerIn: parent
+        width: 440
+        contentItem: Item {
+            implicitHeight: 82
+            Text {
+                anchors.fill: parent
+                anchors.margins: 16
+                text: "This removes every track from the current playlist draft. The playlist name and description stay intact. Nothing is deleted from disk until you choose SAVE PLAYLIST."
+                color: window.textMain
+                wrapMode: Text.WordWrap
+                font.pixelSize: Math.round(13 * window.baseFontScale)
+            }
+        }
+        onAccepted: bridge.unloadAllPlaylistSongs()
+    }
+
+    // High-visibility modal for actions that are blocked or cannot complete.
+    // Ordinary progress and success messages remain in the footer.
+    Dialog {
+        id: restrictionWarning
+        modal: true
+        title: "TJAPlaylister — Action required"
+        anchors.centerIn: parent
+        width: Math.min(590, window.width - 40)
+        padding: 0
+        closePolicy: Popup.CloseOnEscape
+        property string warningHeading: "ACTION BLOCKED"
+        property string warningMessage: "This action can't be completed."
+
+        background: Rectangle {
+            color: "#17090b"
+            border.color: window.taikoRed
+            border.width: 2
+            radius: 0
+        }
+
+        contentItem: ColumnLayout {
+            id: restrictionWarningContent
+            spacing: 0
+
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 8
+                color: window.taikoRed
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.margins: 22
+                spacing: 18
+
+                Rectangle {
+                    Layout.preferredWidth: 62
+                    Layout.preferredHeight: 62
+                    color: window.taikoRed
+                    border.color: "#ff8585"
+                    border.width: 1
+                    Text {
+                        anchors.centerIn: parent
+                        text: "!"
+                        color: "#17090b"
+                        font.pixelSize: 48
+                        font.bold: true
+                    }
+                }
+
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 7
+
+                    Text {
+                        text: "ACTION BLOCKED"
+                        color: window.taikoRed
+                        font.pixelSize: Math.round(12 * window.baseFontScale)
+                        font.bold: true
+                        font.letterSpacing: 1.8
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        text: restrictionWarning.warningHeading
+                        color: "#fff1f1"
+                        font.pixelSize: Math.round(23 * window.baseFontScale)
+                        font.bold: true
+                        wrapMode: Text.WordWrap
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        text: restrictionWarning.warningMessage
+                        color: window.textMain
+                        font.pixelSize: Math.round(14 * window.baseFontScale)
+                        wrapMode: Text.WordWrap
+                    }
+                }
+            }
+
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 1
+                color: "#6d292e"
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.margins: 14
+                Item { Layout.fillWidth: true }
+                Button {
+                    text: "UNDERSTOOD"
+                    implicitWidth: 142
+                    implicitHeight: 38
+                    onClicked: restrictionWarning.close()
+                    contentItem: Text {
+                        text: parent.text
+                        color: "#090a0c"
+                        font.pixelSize: Math.round(12 * window.baseFontScale)
+                        font.bold: true
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                    }
+                    background: Rectangle {
+                        color: parent.down ? "#be292f" : parent.hovered ? "#ff6868" : window.taikoRed
+                        border.color: "#ff9292"
+                        border.width: 1
+                    }
+                }
+            }
+        }
+        height: restrictionWarningContent.implicitHeight
+    }
+
+    component FlatButton: Button {
+        id: control
+        property color accent: window.blue
+        property bool quiet: false
+        implicitHeight: 34
+        padding: 10
+        hoverEnabled: true
+        contentItem: Text {
+            text: control.text
+            color: control.enabled ? (control.quiet ? window.muted : window.textMain) : "#56616b"
+            font.pixelSize: Math.round(12 * window.baseFontScale)
+            font.bold: true
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+            elide: Text.ElideRight
+        }
+        background: Rectangle {
+            color: control.down ? "#18232c" : control.hovered ? "#111a21" : "#080a0c"
+            border.color: control.enabled ? control.accent : "#252a2f"
+            border.width: 1
+            radius: 0
+        }
+        ToolTip.visible: hovered && ToolTip.text.length > 0
+        ToolTip.delay: 450
+    }
+
+    // Shared icon button for folder/play actions. Explicit size and zero padding
+    // keep Unicode glyphs visible in the narrow playlist rows.
+    component SongActionButton: Button {
+        id: actionControl
+        property string glyph: ""
+        property color accent: window.blue
+        implicitWidth: 34
+        implicitHeight: 32
+        padding: 0
+        hoverEnabled: true
+        contentItem: Text {
+            text: actionControl.glyph
+            color: actionControl.enabled ? window.textMain : "#56616b"
+            font.family: "Segoe UI Emoji"
+            font.pixelSize: Math.round(16 * window.baseFontScale)
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+        }
+        background: Rectangle {
+            color: actionControl.down ? "#18232c" : actionControl.hovered ? "#111a21" : "#080a0c"
+            border.color: actionControl.enabled ? actionControl.accent : "#252a2f"
+            border.width: 1
+            radius: 0
+        }
+        ToolTip.visible: hovered && ToolTip.text.length > 0
+        ToolTip.delay: 450
+    }
+
+    component DarkField: TextField {
+        implicitHeight: 38
+        color: window.textMain
+        selectedTextColor: "#050607"
+        selectionColor: window.taikoRed
+        placeholderTextColor: "#66717a"
+        font.pixelSize: Math.round(13 * window.baseFontScale)
+        leftPadding: 12
+        rightPadding: 10
+        background: Rectangle {
+            color: "#07090b"
+            border.color: parent.activeFocus ? window.taikoRed : window.line
+            border.width: 1
+            radius: 0
+        }
+    }
+
+    component DarkCombo: ComboBox {
+        id: combo
+        implicitHeight: 36
+        font.pixelSize: Math.round(12 * window.baseFontScale)
+        palette.text: window.textMain
+        contentItem: Text {
+            leftPadding: 10
+            rightPadding: 22
+            text: parent.displayText
+            color: window.textMain
+            font: parent.font
+            verticalAlignment: Text.AlignVCenter
+            elide: Text.ElideRight
+        }
+        indicator: Text {
+            text: "⌄"
+            color: window.muted
+            font.pixelSize: Math.round(16 * window.baseFontScale)
+            anchors.right: parent.right
+            anchors.rightMargin: 8
+            anchors.verticalCenter: parent.verticalCenter
+        }
+        background: Rectangle {
+            color: "#07090b"
+            border.color: parent.activeFocus ? window.blue : window.line
+            border.width: 1
+            radius: 0
+        }
+        delegate: ItemDelegate {
+            width: combo.width
+            contentItem: Text {
+                text: modelData
+                color: window.textMain
+                font.pixelSize: Math.round(12 * window.baseFontScale)
+                verticalAlignment: Text.AlignVCenter
+                elide: Text.ElideRight
+            }
+            background: Rectangle { color: highlighted ? "#1b2b39" : "#090c0f" }
+        }
+        popup: Popup {
+            y: combo.height
+            width: combo.width
+            padding: 1
+            contentItem: ListView {
+                clip: true
+                implicitHeight: Math.min(contentHeight, 360)
+                model: combo.delegateModel
+                currentIndex: combo.highlightedIndex
+                ScrollIndicator.vertical: ScrollIndicator { }
+            }
+            background: Rectangle { color: "#090c0f"; border.color: window.line; border.width: 1; radius: 0 }
+        }
+    }
+
+    Item {
+        id: zoomCanvas
+        width: parent.width / window.uiZoom
+        height: parent.height / window.uiZoom
+        anchors.centerIn: parent
+        scale: window.uiZoom
+
+        Rectangle {
+            anchors.fill: parent
+            color: window.color
+        }
+
+        ColumnLayout {
+            anchors.fill: parent
+            anchors.margins: 14
+            spacing: 10
+
+            // Top application bar
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 66
+                color: window.panel
+                border.color: window.line
+                border.width: 1
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: 16
+                    anchors.rightMargin: 14
+                    spacing: 12
+                    Rectangle {
+                        Layout.preferredWidth: 34
+                        Layout.preferredHeight: 34
+                        color: window.taikoRed
+                        Text { anchors.centerIn: parent; text: "太"; color: "#080a0c"; font.pixelSize: Math.round(20 * window.baseFontScale); font.bold: true }
+                    }
+                    Column {
+                        spacing: 1
+                        Text { text: "TJAPlaylister"; color: window.textMain; font.pixelSize: Math.round(16 * window.baseFontScale); font.bold: true }
+                        Text { text: "YATAIDON PLAYLIST MANAGER"; color: window.muted; font.pixelSize: Math.round(9 * window.baseFontScale); font.letterSpacing: 1.4 }
+                    }
+                    Rectangle { Layout.preferredWidth: 1; Layout.fillHeight: true; Layout.margins: 8; color: window.line }
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 1
+                        Text {
+                            text: "SONGS FOLDER"
+                            color: window.textMain
+                            font.pixelSize: Math.round(12 * window.baseFontScale)
+                            font.bold: true
+                            font.letterSpacing: 0.8
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            text: bridge.songsRoot
+                            color: window.muted
+                            font.pixelSize: Math.round(11 * window.baseFontScale)
+                            elide: Text.ElideMiddle
+                        }
+                    }
+                    FlatButton {
+                        text: "−"
+                        accent: window.line
+                        quiet: true
+                        Layout.preferredWidth: 30
+                        ToolTip.text: "Zoom out (Ctrl+-)"
+                        onClicked: bridge.setUiZoom(bridge.uiZoom - 0.1)
+                    }
+                    Text {
+                        text: Math.round(bridge.uiZoom * 100) + "%"
+                        color: window.textMain
+                        font.pixelSize: Math.round(11 * window.baseFontScale)
+                        font.bold: true
+                        horizontalAlignment: Text.AlignHCenter
+                        Layout.preferredWidth: 42
+                    }
+                    FlatButton {
+                        text: "+"
+                        accent: window.line
+                        quiet: true
+                        Layout.preferredWidth: 30
+                        ToolTip.text: "Zoom in (Ctrl++)"
+                        onClicked: bridge.setUiZoom(bridge.uiZoom + 0.1)
+                    }
+                    FlatButton {
+                        text: "BROWSE"
+                        accent: window.blue
+                        ToolTip.text: "Choose the YataiDON Songs root folder"
+                        onClicked: songsFolderDialog.open()
+                    }
+                    FlatButton {
+                        text: bridge.isBusy ? "SCANNING…" : "↻ REFRESH"
+                        enabled: !bridge.isBusy
+                        accent: window.taikoRed
+                        ToolTip.text: "Re-scan the complete Songs tree; unchanged TJA headers use the local cache"
+                        onClicked: bridge.refreshLibrary()
+                    }
+                }
+            }
+
+            // Main two-column workspace
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                spacing: 10
+
+                // Song catalog
+                Rectangle {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    Layout.preferredWidth: 1.12
+                    color: window.panel
+                    border.color: window.line
+                    border.width: 1
+
+                    ColumnLayout {
+                        anchors.fill: parent
+                        anchors.margins: 12
+                        spacing: 9
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Text { text: "01 / SONG CATALOG"; color: window.taikoRed; font.pixelSize: Math.round(12 * window.baseFontScale); font.bold: true; font.letterSpacing: 1.1 }
+                            Item { Layout.fillWidth: true }
+                            Text { text: bridge.songCount.toLocaleString(Qt.locale(), 'f', 0) + " SONGS"; color: window.muted; font.pixelSize: Math.round(10 * window.baseFontScale); font.bold: true }
+                        }
+
+                        DarkField {
+                            id: searchField
+                            Layout.fillWidth: true
+                            placeholderText: "⌕   Search title, artist, genre, version or folder…"
+                            onTextChanged: searchDebounce.restart()
+                            ToolTip.text: "Search activates after 3 characters. Matches title, subtitle, genre, folder and ESE version metadata."
+                        }
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 7
+                            DarkCombo {
+                                Layout.fillWidth: true
+                                model: bridge.platformOptions
+                                currentIndex: 0
+                                onActivated: bridge.setPlatformFilter(currentText)
+                                ToolTip.text: "Optional ESE platform enrichment. Songs without ESE membership remain in All platforms."
+                            }
+                            DarkCombo {
+                                Layout.fillWidth: true
+                                model: bridge.versionOptions
+                                currentIndex: 0
+                                onActivated: bridge.setVersionFilter(currentText)
+                                ToolTip.text: "Filter by an ESE arcade or console version."
+                            }
+                            DarkCombo {
+                                Layout.fillWidth: true
+                                model: bridge.categoryOptions
+                                currentIndex: 0
+                                onActivated: bridge.setCategoryFilter(currentText)
+                                ToolTip.text: "Filter by the song's local Taiko category folder. Songs outside recognized category folders appear under Other."
+                            }
+                            Text {
+                                text: "ARRANGE BY"
+                                color: window.muted
+                                font.pixelSize: Math.round(9 * window.baseFontScale)
+                                font.bold: true
+                            }
+                            DarkCombo {
+                                Layout.preferredWidth: 190
+                                model: ["Title", "Artist / Subtitle", "Last Modified", "Category", "Genre", "ESE Version", "Song Folder", "Difficulty (hardest first)"]
+                                currentIndex: 0
+                                onActivated: function(index) {
+                                    const sortKeys = ["title", "artist", "modified", "category", "genre", "ese version", "song folder", "difficulty"]
+                                    bridge.setSortKey(sortKeys[index] || "title")
+                                }
+                                ToolTip.text: "Arrange by title, subtitle/artist, modification date, local Taiko category, genre, ESE version, folder, or difficulty."
+                            }
+                        }
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Text { text: "BROWSE ALL INSTALLED TJA FILES"; color: window.blue; font.pixelSize: Math.round(9 * window.baseFontScale); font.bold: true; font.letterSpacing: 1 }
+                            Item { Layout.fillWidth: true }
+                            Text { text: "CHECK TO ADD  ·  ▶ PLAYS AUDIO"; color: window.muted; font.pixelSize: Math.round(9 * window.baseFontScale) }
+                        }
+
+                        Rectangle {
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            color: "#060809"
+                            border.color: window.line
+                            border.width: 1
+
+                            ListView {
+                                id: songList
+                                anchors.fill: parent
+                                clip: true
+                                model: songsModel
+                                spacing: 0
+                                maximumFlickVelocity: 14000
+                                flickDeceleration: 18000
+                                ScrollBar.vertical: ScrollBar {
+                                    width: 7
+                                    policy: ScrollBar.AsNeeded
+                                    background: Rectangle { color: "#020304" }
+                                    contentItem: Rectangle {
+                                        implicitWidth: 5
+                                        color: parent.pressed ? "#7f2428" : parent.hovered ? "#3d454d" : "#22282e"
+                                    }
+                                }
+                                WheelHandler {
+                                    target: null
+                                    acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                                    onWheel: (event) => {
+                                        var delta = event.pixelDelta.y !== 0 ? event.pixelDelta.y * 2.8 : event.angleDelta.y * 3.5
+                                        var minimumY = songList.originY
+                                        var maximumY = Math.max(minimumY, minimumY + songList.contentHeight - songList.height)
+                                        songList.contentY = Math.max(minimumY, Math.min(maximumY, songList.contentY - delta))
+                                        event.accepted = true
+                                    }
+                                }
+                                delegate: Rectangle {
+                                    id: songCard
+                                    width: songList.width - 8
+                                    height: Math.max(84, songInfoColumn.implicitHeight + 14)
+                                    property var cardCategories: (model.categories && model.categories.length)
+                                                                  ? model.categories : [model.category || "Other"]
+                                    color: rowMouse.containsMouse ? "#10171d" : (index % 2 ? "#080b0d" : "#060809")
+                                    Rectangle {
+                                        anchors.left: parent.left
+                                        anchors.right: parent.right
+                                        anchors.bottom: parent.bottom
+                                        height: 1
+                                        color: "#1d242a"
+                                    }
+                                    RowLayout {
+                                        anchors.fill: parent
+                                        anchors.leftMargin: 10
+                                        anchors.rightMargin: 9
+                                        anchors.topMargin: 6
+                                        anchors.bottomMargin: 6
+                                        spacing: 9
+                                        Item {
+                                            Layout.preferredWidth: 26
+                                            Layout.fillHeight: true
+                                            Rectangle {
+                                                anchors.centerIn: parent
+                                                width: 18
+                                                height: 18
+                                                color: model.selected ? window.taikoRed : "#060809"
+                                                border.color: model.selected ? window.taikoRed : (model.playlistable ? "#64717b" : "#30363b")
+                                                border.width: 1
+                                                Text {
+                                                    anchors.centerIn: parent
+                                                    text: model.selected ? "✓" : ""
+                                                    color: "#060809"
+                                                    font.pixelSize: Math.round(12 * window.baseFontScale)
+                                                    font.bold: true
+                                                }
+                                            }
+                                            TapHandler {
+                                                acceptedButtons: Qt.LeftButton
+                                                acceptedModifiers: Qt.NoModifier
+                                                enabled: model.playlistable
+                                                onTapped: bridge.toggleSongSelected(model.identity)
+                                            }
+                                            HoverHandler { id: checkHover }
+                                            ToolTip.text: model.playlistable ? "Select this chart for the current playlist" : "No valid YataiDON chart hash is available for this file"
+                                            ToolTip.visible: checkHover.hovered
+                                        }
+                                        ColumnLayout {
+                                            id: songInfoColumn
+                                            Layout.fillWidth: true
+                                            Layout.alignment: Qt.AlignVCenter
+                                            spacing: 5
+                                            RowLayout {
+                                                Layout.fillWidth: true
+                                                spacing: 12
+                                                ColumnLayout {
+                                                    Layout.fillWidth: true
+                                                    Layout.alignment: Qt.AlignVCenter
+                                                    spacing: 2
+                                                    RowLayout {
+                                                        Layout.fillWidth: true
+                                                        spacing: 7
+                                                        Text {
+                                                            Layout.fillWidth: true
+                                                            text: model.title
+                                                            color: window.textMain
+                                                            font.pixelSize: Math.round(15 * window.baseFontScale)
+                                                            font.bold: true
+                                                            elide: Text.ElideRight
+                                                        }
+                                                        Text {
+                                                            text: model.duplicateCount > 1 ? "COPY ×" + model.duplicateCount : ""
+                                                            color: window.taikoRed
+                                                            font.pixelSize: Math.round(9 * window.baseFontScale)
+                                                            font.bold: true
+                                                        }
+                                                    }
+                                                    Text {
+                                                        Layout.fillWidth: true
+                                                        text: "ARTIST / SUBTITLE  " + (model.subtitle.length ? model.subtitle : "Not listed")
+                                                        color: model.subtitle.length ? "#b8c1c8" : "#65717a"
+                                                        font.pixelSize: Math.round(11 * window.baseFontScale)
+                                                        elide: Text.ElideRight
+                                                    }
+                                                }
+                                                ColumnLayout {
+                                                    Layout.preferredWidth: 190
+                                                    Layout.minimumWidth: 150
+                                                    Layout.maximumWidth: 220
+                                                    Layout.alignment: Qt.AlignVCenter
+                                                    spacing: 3
+                                                    Flow {
+                                                        id: categoryChipFlow
+                                                        Layout.fillWidth: true
+                                                        spacing: 4
+                                                        Repeater {
+                                                            model: songCard.cardCategories
+                                                            delegate: Rectangle {
+                                                                id: categoryChip
+                                                                property string rawCategory: String(modelData || "Other")
+                                                                property string displayCategory: window.categoryDisplayName(rawCategory)
+                                                                width: categoryChipLabel.implicitWidth + 18
+                                                                height: 23
+                                                                color: window.categoryFillColor(rawCategory)
+                                                                border.color: window.categoryBorderColor(rawCategory)
+                                                                border.width: 1.5
+                                                                Text {
+                                                                    id: categoryChipLabel
+                                                                    anchors.centerIn: parent
+                                                                    text: categoryChip.displayCategory
+                                                                    color: "#FFF9F2"
+                                                                    font.pixelSize: Math.round(10 * window.baseFontScale)
+                                                                    font.bold: true
+                                                                    style: Text.Outline
+                                                                    styleColor: window.categoryOutlineColor(categoryChip.rawCategory)
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                    Text {
+                                                        Layout.fillWidth: true
+                                                        text: "GENRE  " + (model.genre || "Not tagged")
+                                                        color: "#c4ccd2"
+                                                        font.pixelSize: Math.round(9 * window.baseFontScale)
+                                                        horizontalAlignment: Text.AlignRight
+                                                        elide: Text.ElideRight
+                                                    }
+                                                }
+                                            }
+                                            RowLayout {
+                                                Layout.fillWidth: true
+                                                spacing: 12
+                                                Text {
+                                                    Layout.fillWidth: true
+                                                    Layout.preferredWidth: 300
+                                                    text: "FOLDER  " + window.listText(model.songFolders, model.songFolder || "Unknown")
+                                                    color: "#9ca5ad"
+                                                    font.pixelSize: Math.round(9 * window.baseFontScale)
+                                                    elide: Text.ElideMiddle
+                                                }
+                                                Text {
+                                                    Layout.preferredWidth: 190
+                                                    Layout.minimumWidth: 125
+                                                    text: "ESE CATEGORY  " + window.listText(model.eseCategories, "Unlisted")
+                                                    color: "#9db8d0"
+                                                    font.pixelSize: Math.round(9 * window.baseFontScale)
+                                                    elide: Text.ElideRight
+                                                }
+                                                Text {
+                                                    Layout.preferredWidth: 235
+                                                    Layout.minimumWidth: 165
+                                                    text: "DIFFICULTY  " + window.difficultyText(model.levels)
+                                                    color: "#c0c7ce"
+                                                    font.pixelSize: Math.round(9 * window.baseFontScale)
+                                                    elide: Text.ElideRight
+                                                }
+                                            }
+                                        }
+                                    ColumnLayout {
+                                            Layout.preferredWidth: 36
+                                            Layout.alignment: Qt.AlignVCenter
+                                            spacing: 5
+                                            Rectangle {
+                                                Layout.preferredWidth: 34
+                                                Layout.preferredHeight: 32
+                                                color: folderHover.hovered ? "#201b10" : "#080a0c"
+                                                border.color: "#8b7448"
+                                                border.width: 1
+                                                Text {
+                                                    anchors.centerIn: parent
+                                                    text: "📂"
+                                                    font.family: "Segoe UI Emoji"
+                                                    font.pixelSize: Math.round(16 * window.baseFontScale)
+                                                }
+                                                HoverHandler { id: folderHover }
+                                                TapHandler {
+                                                    acceptedButtons: Qt.LeftButton
+                                                    onTapped: bridge.openSongFolder(model.identity)
+                                                }
+                                                ToolTip.text: "Open the folder containing this TJA chart"
+                                                ToolTip.visible: folderHover.hovered
+                                            }
+                                            Rectangle {
+                                                Layout.preferredWidth: 34
+                                                Layout.preferredHeight: 32
+                                                color: playHover.hovered ? "#111a21" : "#080a0c"
+                                                border.color: window.blue
+                                                border.width: 1
+                                                Text {
+                                                    anchors.centerIn: parent
+                                                    text: "▶"
+                                                    color: window.textMain
+                                                    font.family: "Segoe UI Emoji"
+                                                    font.pixelSize: Math.round(16 * window.baseFontScale)
+                                                }
+                                                HoverHandler { id: playHover }
+                                                TapHandler {
+                                                    acceptedButtons: Qt.LeftButton
+                                                    onTapped: bridge.playSong(model.identity)
+                                                }
+                                                ToolTip.text: "Play this chart's associated WAV/OGG audio in your default Windows audio player"
+                                                ToolTip.visible: playHover.hovered
+                                            }
+                                        }
+                                    }
+                                    TapHandler {
+                                        acceptedButtons: Qt.LeftButton
+                                        acceptedModifiers: Qt.ControlModifier
+                                        onTapped: bridge.toggleSongSelected(model.identity)
+                                    }
+                                    MouseArea {
+                                        id: rowMouse
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        acceptedButtons: Qt.NoButton
+                                    }
+                                }
+                                Text {
+                                    anchors.centerIn: parent
+                                    visible: songList.count === 0
+                                    text: bridge.isBusy ? "Scanning Songs…" : "No songs match the current search and filters."
+                                    color: window.muted
+                                    font.pixelSize: Math.round(12 * window.baseFontScale)
+                                }
+                            }
+                        }
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Text {
+                                text: bridge.selectedCount + " SELECTED"
+                                color: window.taikoRed
+                                font.pixelSize: Math.round(10 * window.baseFontScale)
+                                font.bold: true
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                text: "Outside ESE and custom charts are included whenever their TJA files are installed."
+                                color: window.muted
+                                font.pixelSize: Math.round(10 * window.baseFontScale)
+                                elide: Text.ElideRight
+                            }
+                            FlatButton {
+                                text: "SELECT VISIBLE (" + bridge.visibleSelectableCount + ")"
+                                accent: window.taikoRed
+                                ToolTip.text: "Select every playlistable song currently visible after search and filters"
+                                onClicked: {
+                                    if (bridge.visibleSelectableCount > 200)
+                                        bulkSelectWarning.open()
+                                    else
+                                        bridge.selectVisibleSongs()
+                                }
+                            }
+                            FlatButton {
+                                text: "DESELECT ALL"
+                                quiet: true
+                                accent: window.line
+                                onClicked: bridge.clearSongSelection()
+                            }
+                            FlatButton {
+                                text: "ADD SELECTED  →"
+                                accent: window.taikoRed
+                                onClicked: bridge.addSelectedSongs()
+                            }
+                        }
+                    }
+                }
+
+                // Playlist editor
+                Rectangle {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    Layout.preferredWidth: 0.88
+                    color: window.panel
+                    border.color: window.line
+                    border.width: 1
+
+                    ColumnLayout {
+                        anchors.fill: parent
+                        anchors.margins: 12
+                        spacing: 9
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Text { text: "02 / PLAYLIST EDITOR"; color: window.blue; font.pixelSize: Math.round(12 * window.baseFontScale); font.bold: true; font.letterSpacing: 1.1 }
+                            Item { Layout.fillWidth: true }
+                            FlatButton {
+                                text: bridge.isDirty ? "UNSAVED" : "SAVED"
+                                accent: bridge.isDirty ? window.taikoRed : "#496d53"
+                                quiet: true
+                                ToolTip.text: bridge.isDirty ? "Changes are not written yet. Save or revert before switching playlists." : "Current playlist matches the saved files on disk."
+                                enabled: false
+                            }
+                            FlatButton {
+                                text: "REVERT"
+                                accent: "#77828c"
+                                quiet: true
+                                enabled: bridge.isDirty
+                                ToolTip.text: "Discard unsaved edits and reload the saved playlist"
+                                onClicked: bridge.revertPlaylist()
+                            }
+                            FlatButton {
+                                text: "+ NEW"
+                                accent: window.blue
+                                ToolTip.text: "Start a new playlist draft; songs can belong to more than one playlist"
+                                onClicked: bridge.newPlaylist()
+                            }
+                        }
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 7
+                            DarkCombo {
+                                Layout.fillWidth: true
+                                model: bridge.playlistNames
+                                currentIndex: bridge.currentPlaylistIndex
+                                onActivated: function(index) { bridge.selectPlaylist(index) }
+                                ToolTip.text: "Saved playlists in Songs/TJAPlaylister"
+                            }
+                            FlatButton {
+                                text: "DELETE"
+                                accent: "#c46a59"
+                                quiet: true
+                                enabled: bridge.currentPlaylistIndex >= 0
+                                ToolTip.text: "Delete the current playlist files"
+                                onClicked: deleteDialog.open()
+                            }
+                        }
+
+                        DarkField {
+                            id: playlistNameField
+                            Layout.fillWidth: true
+                            placeholderText: "Playlist name"
+                            text: bridge.currentPlaylistName
+                            onTextEdited: bridge.setCurrentPlaylistName(text)
+                            onEditingFinished: {
+                                const cleaned = text.trim()
+                                if (text !== cleaned)
+                                    text = cleaned
+                                bridge.setCurrentPlaylistName(cleaned)
+                            }
+                            ToolTip.text: "This becomes the playlist folder name under Songs/TJAPlaylister"
+                        }
+
+                        DarkField {
+                            id: descriptionField
+                            Layout.fillWidth: true
+                            placeholderText: "Description / comment (optional)"
+                            text: bridge.currentPlaylistDescription
+                            onTextEdited: bridge.setCurrentPlaylistDescription(text)
+                            ToolTip.text: "Saved as #BOXEXPLANATION1 in box.def"
+                        }
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Text { text: "PLAY ORDER"; color: window.taikoRed; font.pixelSize: Math.round(11 * window.baseFontScale); font.bold: true; font.letterSpacing: 1 }
+                            Item { Layout.fillWidth: true }
+                            Text { text: "DRAG TO REORDER  ·  " + playlistList.count + " TRACKS"; color: window.muted; font.pixelSize: Math.round(9 * window.baseFontScale) }
+                            FlatButton {
+                                text: "UNLOAD ALL"
+                                accent: window.taikoRed
+                                quiet: true
+                                enabled: playlistList.count > 0
+                                ToolTip.text: "Remove every track from this playlist draft; save to write the empty playlist"
+                                onClicked: unloadAllDialog.open()
+                            }
+                        }
+
+                        Rectangle {
+                            id: playlistFrame
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            color: "#060809"
+                            border.color: window.line
+                            border.width: 1
+
+                            // Keep the source row stationary as a placeholder while a floating
+                            // preview follows the pointer. Commit one model move on release; this
+                            // avoids repeated beginMoveRows operations while delegates are moving.
+                            property bool dragActive: false
+                            property int dragSourceIndex: -1
+                            property int dragTargetIndex: -1
+                            property real dragPointerY: 0
+                            property string dragTitle: ""
+                            property string dragSubtitle: ""
+                            property bool dragAvailable: false
+                            readonly property real trackHeight: 68
+
+                            function updateDragTarget() {
+                                if (!dragActive || playlistList.count <= 0 || dragSourceIndex < 0)
+                                    return
+                                // Convert the pointer from frame coordinates into the ListView's
+                                // content coordinates. originY is included because it can change
+                                // after delegates are inserted or removed.
+                                const viewportY = dragPointerY - playlistList.y
+                                const logicalY = playlistList.contentY - playlistList.originY + viewportY
+                                const rawIndex = Math.floor(Math.max(0, logicalY) / trackHeight)
+                                dragTargetIndex = Math.max(0, Math.min(playlistList.count - 1, rawIndex))
+                            }
+
+                            function finishDrag(commitMove) {
+                                const source = dragSourceIndex
+                                const target = dragTargetIndex
+                                if (dragActive && commitMove && source >= 0 && target >= 0 && source !== target) {
+                                    // Exactly one persistent model move, after the pointer is released.
+                                    bridge.reorderPlaylistSong(source, target)
+                                }
+                                dragActive = false
+                                dragSourceIndex = -1
+                                dragTargetIndex = -1
+                                dragTitle = ""
+                                dragSubtitle = ""
+                                dragAvailable = false
+                            }
+
+                            ListView {
+                                id: playlistList
+                                anchors.fill: parent
+                                clip: true
+                                model: playlistSongsModel
+                                spacing: 0
+                                maximumFlickVelocity: 14000
+                                flickDeceleration: 18000
+                                ScrollBar.vertical: ScrollBar {
+                                    width: 7
+                                    policy: ScrollBar.AsNeeded
+                                    background: Rectangle { color: "#020304" }
+                                    contentItem: Rectangle {
+                                        implicitWidth: 5
+                                        color: parent.pressed ? "#7f2428" : parent.hovered ? "#3d454d" : "#22282e"
+                                    }
+                                }
+                                WheelHandler {
+                                    target: null
+                                    acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                                    onWheel: (event) => {
+                                        var delta = event.pixelDelta.y !== 0 ? event.pixelDelta.y * 2.8 : event.angleDelta.y * 3.5
+                                        var minimumY = playlistList.originY
+                                        var maximumY = Math.max(minimumY, minimumY + playlistList.contentHeight - playlistList.height)
+                                        playlistList.contentY = Math.max(minimumY, Math.min(maximumY, playlistList.contentY - delta))
+                                        event.accepted = true
+                                    }
+                                }
+                                displaced: Transition {
+                                    NumberAnimation {
+                                        properties: "y"
+                                        duration: 150
+                                        easing.type: Easing.OutCubic
+                                    }
+                                }
+                                delegate: Rectangle {
+                                    id: playlistTrackDelegate
+                                    width: playlistList.width - 8
+                                    height: playlistFrame.trackHeight
+                                    color: playlistFrame.dragActive && playlistFrame.dragSourceIndex === index
+                                           ? "#12191f" : (index % 2 ? "#080b0d" : "#060809")
+                                    Rectangle {
+                                        anchors.left: parent.left
+                                        anchors.right: parent.right
+                                        anchors.bottom: parent.bottom
+                                        height: 1
+                                        color: "#1d242a"
+                                    }
+                                    RowLayout {
+                                        anchors.fill: parent
+                                        opacity: playlistFrame.dragActive && playlistFrame.dragSourceIndex === index ? 0.0 : 1.0
+                                        Behavior on opacity { NumberAnimation { duration: 70 } }
+                                        anchors.leftMargin: 7
+                                        anchors.rightMargin: 7
+                                        spacing: 7
+                                        Item {
+                                            Layout.preferredWidth: 20
+                                            Layout.fillHeight: true
+                                            Text {
+                                                anchors.centerIn: parent
+                                                text: "≡"
+                                                color: window.muted
+                                                font.pixelSize: Math.round(18 * window.baseFontScale)
+                                            }
+                                            MouseArea {
+                                                id: dragHandle
+                                                anchors.fill: parent
+                                                cursorShape: Qt.SizeVerCursor
+                                                preventStealing: true
+                                                property real pressFrameY: 0
+                                                property real currentFrameY: 0
+                                                onPressed: function(mouse) {
+                                                    const point = mapToItem(playlistFrame, mouse.x, mouse.y)
+                                                    pressFrameY = point.y
+                                                    currentFrameY = point.y
+                                                    playlistFrame.dragSourceIndex = index
+                                                    playlistFrame.dragTargetIndex = index
+                                                    playlistFrame.dragPointerY = point.y
+                                                    playlistFrame.dragTitle = model.title
+                                                    playlistFrame.dragSubtitle = model.subtitle
+                                                    playlistFrame.dragAvailable = model.available
+                                                }
+                                                onPositionChanged: function(mouse) {
+                                                    if (!pressed)
+                                                        return
+                                                    const point = mapToItem(playlistFrame, mouse.x, mouse.y)
+                                                    currentFrameY = point.y
+                                                    if (!playlistFrame.dragActive && Math.abs(currentFrameY - pressFrameY) >= 7)
+                                                        playlistFrame.dragActive = true
+                                                    if (playlistFrame.dragActive) {
+                                                        playlistFrame.dragPointerY = currentFrameY
+                                                        playlistFrame.updateDragTarget()
+                                                    }
+                                                }
+                                                onReleased: function(mouse) {
+                                                    if (playlistFrame.dragActive) {
+                                                        const point = mapToItem(playlistFrame, mouse.x, mouse.y)
+                                                        playlistFrame.dragPointerY = point.y
+                                                        playlistFrame.updateDragTarget()
+                                                        playlistFrame.finishDrag(true)
+                                                    } else {
+                                                        playlistFrame.finishDrag(false)
+                                                    }
+                                                }
+                                                onCanceled: playlistFrame.finishDrag(false)
+                                                ToolTip.text: "Drag to change playlist order"
+                                                ToolTip.visible: containsMouse
+                                            }
+                                        }
+                                        Text { text: (index + 1).toString().padStart(2, "0"); color: window.taikoRed; font.pixelSize: Math.round(11 * window.baseFontScale); font.bold: true; Layout.preferredWidth: 24 }
+                                        ColumnLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 3
+                                            Text { text: model.title; color: window.textMain; font.pixelSize: Math.round(12 * window.baseFontScale); font.bold: true; elide: Text.ElideRight; Layout.fillWidth: true }
+                                            Text { text: model.subtitle.length ? model.subtitle : (model.available ? "(no subtitle)" : "Not found in current catalog"); color: model.available ? window.muted : "#c58a65"; font.pixelSize: Math.round(10 * window.baseFontScale); elide: Text.ElideRight; Layout.fillWidth: true }
+                                        }
+                                        SongActionButton { glyph: "📂"; accent: "#8b7448"; enabled: model.available; ToolTip.text: "Open the folder containing this TJA chart"; onClicked: bridge.openPlaylistSongFolder(index) }
+                                        SongActionButton { glyph: "▶"; accent: window.blue; enabled: model.available; ToolTip.text: "Play this chart's associated audio"; onClicked: bridge.playPlaylistSong(index) }
+                                        FlatButton { text: "↑"; accent: window.line; quiet: true; Layout.preferredWidth: 25; ToolTip.text: "Move up"; enabled: index > 0; onClicked: bridge.movePlaylistSong(index, -1) }
+                                        FlatButton { text: "↓"; accent: window.line; quiet: true; Layout.preferredWidth: 25; ToolTip.text: "Move down"; enabled: index < playlistList.count - 1; onClicked: bridge.movePlaylistSong(index, 1) }
+                                        FlatButton { text: "×"; accent: "#c46a59"; quiet: true; Layout.preferredWidth: 26; ToolTip.text: "Remove from this playlist"; onClicked: bridge.removePlaylistSong(index) }
+                                    }
+                                }
+                                Text {
+                                    anchors.centerIn: parent
+                                    visible: playlistList.count === 0
+                                    text: "No tracks yet. Select songs on the left and add them."
+                                    color: window.muted
+                                    font.pixelSize: Math.round(11 * window.baseFontScale)
+                                    horizontalAlignment: Text.AlignHCenter
+                                }
+                            }
+
+                            // Insert marker identifies the destination row without moving or
+                            // painting over any of the live ListView delegates.
+                            Rectangle {
+                                z: 5
+                                visible: playlistFrame.dragActive && playlistFrame.dragTargetIndex >= 0
+                                x: 5
+                                y: Math.max(1, Math.min(playlistFrame.height - 3,
+                                    (playlistFrame.dragTargetIndex + (playlistFrame.dragTargetIndex > playlistFrame.dragSourceIndex ? 1 : 0)) * playlistFrame.trackHeight -
+                                    (playlistList.contentY - playlistList.originY)))
+                                width: playlistList.width - 15
+                                height: 2
+                                color: window.taikoRed
+                            }
+
+                            // Floating drag preview is a sibling of the clipped ListView,
+                            // so it stays crisp and never blends with adjacent delegates.
+                            Rectangle {
+                                z: 10
+                                visible: playlistFrame.dragActive
+                                x: 7
+                                y: Math.max(1, Math.min(playlistFrame.height - height - 1,
+                                    playlistFrame.dragPointerY - height / 2))
+                                width: playlistList.width - 15
+                                height: playlistFrame.trackHeight
+                                color: "#172027"
+                                border.color: window.taikoRed
+                                border.width: 1
+                                opacity: 0.98
+                                RowLayout {
+                                    anchors.fill: parent
+                                    anchors.leftMargin: 8
+                                    anchors.rightMargin: 8
+                                    spacing: 8
+                                    Text {
+                                        text: (playlistFrame.dragTargetIndex + 1).toString().padStart(2, "0")
+                                        color: window.taikoRed
+                                        font.pixelSize: Math.round(11 * window.baseFontScale)
+                                        font.bold: true
+                                    }
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 3
+                                        Text {
+                                            text: playlistFrame.dragTitle
+                                            color: window.textMain
+                                            font.pixelSize: Math.round(12 * window.baseFontScale)
+                                            font.bold: true
+                                            elide: Text.ElideRight
+                                            Layout.fillWidth: true
+                                        }
+                                        Text {
+                                            text: playlistFrame.dragSubtitle.length ? playlistFrame.dragSubtitle : "(no subtitle)"
+                                            color: window.muted
+                                            font.pixelSize: Math.round(10 * window.baseFontScale)
+                                            elide: Text.ElideRight
+                                            Layout.fillWidth: true
+                                        }
+                                    }
+                                    Text { text: "↕"; color: window.taikoRed; font.pixelSize: Math.round(17 * window.baseFontScale) }
+                                }
+                            }
+
+                            // Auto-scroll when the drag preview reaches either edge of a long list.
+                            Timer {
+                                interval: 28
+                                repeat: true
+                                running: playlistFrame.dragActive
+                                onTriggered: {
+                                    const edge = 42
+                                    if (playlistFrame.dragPointerY < edge) {
+                                        playlistList.contentY = Math.max(playlistList.originY, playlistList.contentY - 18)
+                                    } else if (playlistFrame.dragPointerY > playlistFrame.height - edge) {
+                                        const maxY = Math.max(playlistList.originY,
+                                            playlistList.originY + playlistList.contentHeight - playlistList.height)
+                                        playlistList.contentY = Math.min(maxY, playlistList.contentY + 18)
+                                    }
+                                    playlistFrame.updateDragTarget()
+                                }
+                            }
+                        }
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Text {
+                                Layout.fillWidth: true
+                                text: "Files: Songs/TJAPlaylister/" + (bridge.currentPlaylistName.length ? bridge.currentPlaylistName : "<name>") + "/"
+                                color: window.muted
+                                font.pixelSize: Math.round(9 * window.baseFontScale)
+                                elide: Text.ElideMiddle
+                            }
+                            FlatButton {
+                                text: "SAVE PLAYLIST"
+                                accent: window.taikoRed
+                                Layout.preferredWidth: 142
+                                ToolTip.text: "Write box.def and song_list.txt atomically"
+                                onClicked: bridge.savePlaylist()
+                            }
+                        }
+                    }
+                }
+            }
+
+            Connections {
+                target: bridge
+                function onWarningRequested(heading, message) {
+                    restrictionWarning.warningHeading = heading
+                    restrictionWarning.warningMessage = message
+                    restrictionWarning.open()
+                }
+                function onAudioSelectionRequested() { audioChoiceDialog.open() }
+                function onPlaylistChanged() {
+                    playlistNameField.text = bridge.currentPlaylistName
+                    descriptionField.text = bridge.currentPlaylistDescription
+                }
+                function onCatalogViewReset() {
+                    Qt.callLater(function() {
+                        songList.positionViewAtBeginning()
+                        songList.contentY = songList.originY
+                    })
+                }
+            }
+
+            // Status / diagnostics footer
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 56
+                color: window.panel
+                border.color: window.line
+                border.width: 1
+                ColumnLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: 12
+                    anchors.rightMargin: 12
+                    anchors.topMargin: 6
+                    anchors.bottomMargin: 6
+                    spacing: 3
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Text {
+                            Layout.fillWidth: true
+                            text: bridge.status
+                            color: window.textMain
+                            font.pixelSize: Math.round(10 * window.baseFontScale)
+                            elide: Text.ElideRight
+                        }
+                        Text { text: bridge.isBusy ? "WORKING" : "LOCAL DATA"; color: bridge.isBusy ? window.taikoRed : "#79c28b"; font.pixelSize: Math.round(9 * window.baseFontScale); font.bold: true }
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        text: bridge.summary
+                        color: window.muted
+                        font.pixelSize: Math.round(9 * window.baseFontScale)
+                        elide: Text.ElideRight
+                    }
+                }
+            }
+        }
+    }
+}

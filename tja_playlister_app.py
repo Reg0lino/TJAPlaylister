@@ -1,0 +1,1122 @@
+#!/usr/bin/env python3
+"""PySide6/QML bridge for TJAPlaylister."""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+from difflib import SequenceMatcher
+from pathlib import Path
+from typing import Any
+
+from PySide6.QtCore import (
+    QAbstractListModel,
+    QModelIndex,
+    QObject,
+    Property,
+    QSortFilterProxyModel,
+    QThread,
+    Qt,
+    Signal,
+    Slot,
+    QUrl,
+)
+from PySide6.QtGui import QDesktopServices
+
+from tja_playlister_catalog import CatalogScanner, DEFAULT_SONGS_ROOT
+from tja_playlister_logic import (
+    CATEGORY_OPTIONS, OTHER_CATEGORY, catalog_sort_key, move_list_item, normalize_search_query,
+)
+from tja_playlister_audio import resolve_chart_audio
+from tja_playlister_integrity import (
+    load_playlists_from_songs,
+    path_key,
+    validate_playlist_name,
+    write_playlist_for_songs,
+)
+
+
+class SongListModel(QAbstractListModel):
+    TitleRole = int(Qt.ItemDataRole.UserRole) + 1
+    SubtitleRole = TitleRole + 1
+    GenreRole = TitleRole + 2
+    HashRole = TitleRole + 3
+    PathRole = TitleRole + 4
+    IdentityRole = TitleRole + 5
+    PlaylistableRole = TitleRole + 6
+    DuplicateCountRole = TitleRole + 7
+    LastModifiedRole = TitleRole + 8
+    LastModifiedTextRole = TitleRole + 9
+    EseLabelsRole = TitleRole + 10
+    EsePlatformsRole = TitleRole + 11
+    EseVersionsRole = TitleRole + 12
+    EseCategoriesRole = TitleRole + 13
+    SelectedRole = TitleRole + 14
+    LevelsRole = TitleRole + 15
+    SearchTextRole = TitleRole + 16
+    CategoryRole = TitleRole + 17
+    CategoriesRole = TitleRole + 18
+    SongFolderRole = TitleRole + 19
+    SongFoldersRole = TitleRole + 20
+
+    def __init__(self, parent: QObject | None = None):
+        super().__init__(parent)
+        self.rows: list[dict] = []
+        self._role_names = {
+            self.TitleRole: b"title",
+            self.SubtitleRole: b"subtitle",
+            self.GenreRole: b"genre",
+            self.HashRole: b"hash",
+            self.PathRole: b"path",
+            self.IdentityRole: b"identity",
+            self.PlaylistableRole: b"playlistable",
+            self.DuplicateCountRole: b"duplicateCount",
+            self.LastModifiedRole: b"lastModified",
+            self.LastModifiedTextRole: b"lastModifiedText",
+            self.EseLabelsRole: b"eseLabels",
+            self.EsePlatformsRole: b"esePlatforms",
+            self.EseVersionsRole: b"eseVersions",
+            self.EseCategoriesRole: b"eseCategories",
+            self.SelectedRole: b"selected",
+            self.LevelsRole: b"levels",
+            self.SearchTextRole: b"searchText",
+            self.CategoryRole: b"category",
+            self.CategoriesRole: b"categories",
+            self.SongFolderRole: b"songFolder",
+            self.SongFoldersRole: b"songFolders",
+        }
+        self._identity_to_row: dict[str, int] = {}
+
+    def roleNames(self):  # noqa: N802 - Qt API
+        return self._role_names
+
+    def rowCount(self, parent=QModelIndex()):  # noqa: N802 - Qt API
+        return 0 if parent.isValid() else len(self.rows)
+
+    def data(self, index: QModelIndex, role: int = int(Qt.ItemDataRole.DisplayRole)):
+        if not index.isValid() or not (0 <= index.row() < len(self.rows)):
+            return None
+        row = self.rows[index.row()]
+        mapping = {
+            self.TitleRole: "title",
+            self.SubtitleRole: "subtitle",
+            self.GenreRole: "genre",
+            self.HashRole: "hash",
+            self.PathRole: "path",
+            self.IdentityRole: "identity",
+            self.PlaylistableRole: "playlistable",
+            self.DuplicateCountRole: "duplicate_count",
+            self.LastModifiedRole: "last_modified",
+            self.LastModifiedTextRole: "last_modified_text",
+            self.EseLabelsRole: "ese_labels",
+            self.EsePlatformsRole: "ese_platforms",
+            self.EseVersionsRole: "ese_versions",
+            self.EseCategoriesRole: "ese_categories",
+            self.SelectedRole: "selected",
+            self.LevelsRole: "levels",
+            self.SearchTextRole: "search_text",
+            self.CategoryRole: "category",
+            self.CategoriesRole: "categories",
+            self.SongFolderRole: "song_folder",
+            self.SongFoldersRole: "song_folders",
+        }
+        key = mapping.get(int(role))
+        return row.get(key) if key else None
+
+    def setRows(self, rows: list[dict]):  # noqa: N802 - Qt API
+        self.beginResetModel()
+        self.rows = rows
+        self._identity_to_row = {row["identity"]: i for i, row in enumerate(rows)}
+        self.endResetModel()
+
+    def set_selected(self, identity: str, selected: bool) -> None:
+        row_number = self._identity_to_row.get(identity)
+        if row_number is None:
+            return
+        row = self.rows[row_number]
+        if bool(row.get("selected")) == bool(selected):
+            return
+        row["selected"] = bool(selected)
+        index = self.index(row_number, 0)
+        self.dataChanged.emit(index, index, [self.SelectedRole])
+
+    def clear_selected(self) -> None:
+        changed = []
+        for index, row in enumerate(self.rows):
+            if row.get("selected"):
+                row["selected"] = False
+                changed.append(index)
+        if changed:
+            self.dataChanged.emit(
+                self.index(min(changed), 0), self.index(max(changed), 0), [self.SelectedRole]
+            )
+
+    def set_selected_many(self, identities: list[str], selected: bool) -> int:
+        changed: list[int] = []
+        for identity in identities:
+            row_number = self._identity_to_row.get(identity)
+            if row_number is None:
+                continue
+            row = self.rows[row_number]
+            if bool(row.get("selected")) != bool(selected):
+                row["selected"] = bool(selected)
+                changed.append(row_number)
+        if changed:
+            self.dataChanged.emit(
+                self.index(min(changed), 0), self.index(max(changed), 0), [self.SelectedRole]
+            )
+        return len(changed)
+
+    def row_for_identity(self, identity: str) -> dict | None:
+        index = self._identity_to_row.get(identity)
+        return self.rows[index] if index is not None else None
+
+
+class PlaylistSongModel(QAbstractListModel):
+    TitleRole = int(Qt.ItemDataRole.UserRole) + 1
+    SubtitleRole = TitleRole + 1
+    HashRole = TitleRole + 2
+    IdentityRole = TitleRole + 3
+    PathRole = TitleRole + 4
+    AvailableRole = TitleRole + 5
+    DuplicateCountRole = TitleRole + 6
+
+    def __init__(self, parent: QObject | None = None):
+        super().__init__(parent)
+        self.rows: list[dict] = []
+        self._role_names = {
+            self.TitleRole: b"title",
+            self.SubtitleRole: b"subtitle",
+            self.HashRole: b"hash",
+            self.IdentityRole: b"identity",
+            self.PathRole: b"path",
+            self.AvailableRole: b"available",
+            self.DuplicateCountRole: b"duplicateCount",
+        }
+
+    def roleNames(self):  # noqa: N802 - Qt API
+        return self._role_names
+
+    def rowCount(self, parent=QModelIndex()):  # noqa: N802 - Qt API
+        return 0 if parent.isValid() else len(self.rows)
+
+    def data(self, index: QModelIndex, role: int = int(Qt.ItemDataRole.DisplayRole)):
+        if not index.isValid() or not (0 <= index.row() < len(self.rows)):
+            return None
+        row = self.rows[index.row()]
+        mapping = {
+            self.TitleRole: "title",
+            self.SubtitleRole: "subtitle",
+            self.HashRole: "hash",
+            self.IdentityRole: "identity",
+            self.PathRole: "path",
+            self.AvailableRole: "available",
+            self.DuplicateCountRole: "duplicate_count",
+        }
+        key = mapping.get(int(role))
+        return row.get(key) if key else None
+
+    def setRows(self, rows: list[dict]):  # noqa: N802 - Qt API
+        self.beginResetModel()
+        self.rows = rows
+        self.endResetModel()
+
+    def move_row(self, source_index: int, target_index: int) -> bool:
+        count = len(self.rows)
+        source_index = int(source_index)
+        target_index = int(target_index)
+        if not (0 <= source_index < count and 0 <= target_index < count):
+            return False
+        if source_index == target_index:
+            return False
+        # Qt's destinationChild is expressed before the source row is removed.
+        destination_child = target_index if target_index < source_index else target_index + 1
+        if not self.beginMoveRows(QModelIndex(), source_index, source_index, QModelIndex(), destination_child):
+            return False
+        move_list_item(self.rows, source_index, target_index)
+        self.endMoveRows()
+        return True
+
+
+class SongFilterProxy(QSortFilterProxyModel):
+    def __init__(self, parent: QObject | None = None):
+        super().__init__(parent)
+        self.query = ""
+        self.platform = "All platforms"
+        self.version = "All versions"
+        self.category = "All categories"
+        self.sort_key = "title"
+        self.setDynamicSortFilter(True)
+        self.sort(0, Qt.SortOrder.AscendingOrder)
+
+    def set_search(self, value: str) -> None:
+        value = normalize_search_query(value, minimum_characters=3)
+        if value != self.query:
+            self.query = value
+            self.invalidateFilter()
+
+    def set_platform(self, value: str) -> None:
+        value = str(value or "All platforms")
+        if value != self.platform:
+            self.platform = value
+            self.invalidateFilter()
+
+    def set_version(self, value: str) -> None:
+        value = str(value or "All versions")
+        if value != self.version:
+            self.version = value
+            self.invalidateFilter()
+
+    def set_category(self, value: str) -> None:
+        value = str(value or "All categories")
+        if value != self.category:
+            self.category = value
+            self.invalidateFilter()
+
+    def set_sort_key(self, value: str) -> None:
+        value = str(value or "title").casefold()
+        if value == self.sort_key:
+            return
+        self.sort_key = value
+        # QSortFilterProxyModel may keep the existing order when sort() is
+        # called again with the same column/direction. Unsort first so the
+        # comparator is guaranteed to be evaluated using the new key.
+        self.sort(-1, Qt.SortOrder.AscendingOrder)
+        self.sort(0, Qt.SortOrder.AscendingOrder)
+
+    @staticmethod
+    def _fuzzy_token_match(token: str, haystack: str) -> bool:
+        if token in haystack:
+            return True
+        if len(token) < 4:
+            return False
+        best = 0.0
+        for word in haystack.split():
+            if abs(len(word) - len(token)) > max(2, len(token) // 2):
+                continue
+            best = max(best, SequenceMatcher(None, token, word).ratio())
+            if best >= 0.77:
+                return True
+        return False
+
+    def filterAcceptsRow(self, source_row: int, source_parent: QModelIndex):  # noqa: N802 - Qt API
+        model = self.sourceModel()
+        if model is None or source_row >= len(model.rows):
+            return False
+        row = model.rows[source_row]
+        if self.platform != "All platforms" and self.platform not in row.get("ese_platforms", []):
+            return False
+        if self.version != "All versions" and self.version not in row.get("ese_versions", []):
+            return False
+        if self.category not in {"All categories", "All Categories"}:
+            local_categories = row.get("categories") or [row.get("category", OTHER_CATEGORY)]
+            if self.category not in local_categories:
+                return False
+        if self.query:
+            haystack = str(row.get("search_text") or "").casefold()
+            tokens = self.query.split()
+            if not all(self._fuzzy_token_match(token, haystack) for token in tokens):
+                return False
+        return True
+
+    @staticmethod
+    def _difficulty_sort_value(row: dict) -> int:
+        values = []
+        for value in str(row.get("levels") or "").split(","):
+            try:
+                level = int(value.strip())
+            except ValueError:
+                continue
+            if level >= 0:
+                values.append(level)
+        return max(values) if values else -1
+
+    def lessThan(self, left: QModelIndex, right: QModelIndex):  # noqa: N802 - Qt API
+        model = self.sourceModel()
+        if model is None or not (0 <= left.row() < len(model.rows) and 0 <= right.row() < len(model.rows)):
+            return super().lessThan(left, right)
+        return catalog_sort_key(model.rows[left.row()], self.sort_key) < catalog_sort_key(
+            model.rows[right.row()], self.sort_key
+        )
+
+
+
+class ScanWorker(QObject):
+    finished = Signal(dict)
+    failed = Signal(str)
+
+    def __init__(self, songs_root: Path, cache_db: Path):
+        super().__init__()
+        self.songs_root = songs_root
+        self.cache_db = cache_db
+
+    @Slot()
+    def run(self):
+        try:
+            result = CatalogScanner(self.songs_root, self.cache_db).scan()
+            self.finished.emit(result)
+        except Exception as exc:
+            self.failed.emit(str(exc))
+
+
+class TJAPlaylisterBridge(QObject):
+    statusChanged = Signal()
+    warningRequested = Signal(str, str)
+    songsRootChanged = Signal()
+    songCountChanged = Signal()
+    playlistNamesChanged = Signal()
+    playlistChanged = Signal()
+    busyChanged = Signal()
+    filtersChanged = Signal()
+    summaryChanged = Signal()
+    selectionChanged = Signal()
+    visibleCountChanged = Signal()
+    dirtyChanged = Signal()
+    uiZoomChanged = Signal()
+    audioCandidatesChanged = Signal()
+    audioSelectionRequested = Signal()
+    catalogViewReset = Signal()
+
+    def __init__(self, data_location: Path):
+        super().__init__()
+        self.data_location = Path(data_location)
+        self.data_location.mkdir(parents=True, exist_ok=True)
+        self.config_path = self.data_location / "settings.json"
+        self.cache_path = self.data_location / "catalog_cache.sqlite3"
+        self._songs_root = DEFAULT_SONGS_ROOT
+        self._ui_zoom = 1.0
+        self._audio_candidates: list[Path] = []
+        self._load_settings()
+        self.songs_source = SongListModel(self)
+        self.songs_proxy = SongFilterProxy(self)
+        self.songs_proxy.setSourceModel(self.songs_source)
+        self.playlist_model = PlaylistSongModel(self)
+        self._catalog_rows: list[dict] = []
+        self._playlist_rows: list[dict] = []
+        self._playlists: list[dict] = []
+        self._current_playlist_index = -1
+        self._current_folder = ""
+        self._current_playlist_name = "My Playlist"
+        self._current_playlist_description = ""
+        self._current_entries: list[dict[str, str]] = []
+        self._status = "Choose your YataiDON Songs folder or start a library scan."
+        self._busy = False
+        self._shutting_down = False
+        self._summary = ""
+        self._selected_count = 0
+        self._dirty = False
+        self._platform_options = ["All platforms"]
+        self._version_options = ["All versions"]
+        self._category_options = list(CATEGORY_OPTIONS)
+        self._scan_thread: QThread | None = None
+        self._scan_worker: ScanWorker | None = None
+        self._load_saved_playlists()
+
+    def _load_settings(self) -> None:
+        if not self.config_path.is_file():
+            return
+        try:
+            config = json.loads(self.config_path.read_text(encoding="utf-8"))
+            root = Path(config.get("songs_root", ""))
+            if root.is_dir():
+                self._songs_root = root
+            try:
+                self._ui_zoom = min(1.5, max(0.8, float(config.get("ui_zoom", 1.0))))
+            except (TypeError, ValueError):
+                self._ui_zoom = 1.0
+        except Exception:
+            pass
+
+    def _save_settings(self) -> None:
+        payload = {"songs_root": str(self._songs_root), "ui_zoom": self._ui_zoom}
+        temp = self.config_path.with_suffix(".tmp")
+        temp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        os.replace(temp, self.config_path)
+
+    @Property(str, notify=statusChanged)
+    def status(self) -> str:
+        return self._status
+
+    @Property(str, notify=songsRootChanged)
+    def songsRoot(self) -> str:  # noqa: N802 - QML API
+        return str(self._songs_root)
+
+    @Property(int, notify=songCountChanged)
+    def songCount(self) -> int:  # noqa: N802 - QML API
+        return len(self._catalog_rows)
+
+    @Property("QStringList", notify=playlistNamesChanged)
+    def playlistNames(self) -> list[str]:  # noqa: N802 - QML API
+        return [str(row.get("name", row.get("folder", ""))) for row in self._playlists]
+
+    @Property(int, notify=playlistChanged)
+    def currentPlaylistIndex(self) -> int:  # noqa: N802 - QML API
+        return self._current_playlist_index
+
+    @Property(str, notify=playlistChanged)
+    def currentPlaylistName(self) -> str:  # noqa: N802 - QML API
+        return self._current_playlist_name
+
+    @Property(str, notify=playlistChanged)
+    def currentPlaylistDescription(self) -> str:  # noqa: N802 - QML API
+        return self._current_playlist_description
+
+    @Property(bool, notify=busyChanged)
+    def isBusy(self) -> bool:  # noqa: N802 - QML API
+        return self._busy
+
+    @Property("QStringList", notify=filtersChanged)
+    def platformOptions(self) -> list[str]:  # noqa: N802 - QML API
+        return self._platform_options
+
+    @Property("QStringList", notify=filtersChanged)
+    def versionOptions(self) -> list[str]:  # noqa: N802 - QML API
+        return self._version_options
+
+    @Property("QStringList", notify=filtersChanged)
+    def categoryOptions(self) -> list[str]:  # noqa: N802 - QML API
+        return self._category_options
+
+    @Property(str, notify=summaryChanged)
+    def summary(self) -> str:
+        return self._summary
+
+    @Property(int, notify=selectionChanged)
+    def selectedCount(self) -> int:  # noqa: N802 - QML API
+        return self._selected_count
+
+    @Property(bool, notify=dirtyChanged)
+    def isDirty(self) -> bool:  # noqa: N802 - QML API
+        return self._dirty
+
+    @Property(int, notify=visibleCountChanged)
+    def visibleSelectableCount(self) -> int:  # noqa: N802 - QML API
+        return self._visible_selectable_count()
+
+    @Property(float, notify=uiZoomChanged)
+    def uiZoom(self) -> float:  # noqa: N802 - QML API
+        return self._ui_zoom
+
+    @Property("QStringList", notify=audioCandidatesChanged)
+    def audioCandidates(self) -> list[str]:  # noqa: N802 - QML API
+        return [path.name for path in self._audio_candidates]
+
+    def _mark_dirty(self) -> None:
+        if not self._dirty:
+            self._dirty = True
+            self.dirtyChanged.emit()
+
+    def _set_status(self, message: str) -> None:
+        self._status = str(message)
+        self.statusChanged.emit()
+
+    def _warn(self, heading: str, message: str) -> None:
+        """Raise a visible blocking/preventative warning and retain it in the footer."""
+        self._set_status(message)
+        if not self._shutting_down:
+            self.warningRequested.emit(str(heading).upper(), str(message))
+
+    def _load_saved_playlists(self) -> None:
+        self._playlists = load_playlists_from_songs(self._songs_root)
+        if self._playlists:
+            self._select_playlist_data(0)
+        else:
+            self._current_playlist_index = -1
+            self._current_folder = ""
+            self._current_playlist_name = "My Playlist"
+            self._current_playlist_description = ""
+            self._current_entries = []
+            self._sync_playlist_model()
+        self.playlistNamesChanged.emit()
+        self.playlistChanged.emit()
+
+    def _select_playlist_data(self, index: int) -> None:
+        playlist = self._playlists[index]
+        self._current_playlist_index = index
+        self._current_folder = str(playlist.get("folder") or "")
+        self._current_playlist_name = str(playlist.get("name") or self._current_folder)
+        self._current_playlist_description = str(playlist.get("description") or "")
+        self._current_entries = [
+            {"hash": str(x.get("hash") or ""), "title": str(x.get("title") or ""),
+             "subtitle": str(x.get("subtitle") or "")}
+            for x in playlist.get("entries", [])
+        ]
+        self._dirty = False
+        self.dirtyChanged.emit()
+        self._sync_playlist_model()
+
+    def _catalog_identity_map(self) -> dict[tuple[str, str, str], dict]:
+        return {
+            (str(row.get("hash") or ""), str(row.get("title") or ""), str(row.get("subtitle") or "")): row
+            for row in self._catalog_rows
+        }
+
+    def _sync_playlist_model(self) -> None:
+        catalog = self._catalog_identity_map()
+        rows = []
+        for entry in self._current_entries:
+            key = (entry["hash"], entry["title"], entry["subtitle"])
+            song = catalog.get(key)
+            rows.append({
+                "hash": entry["hash"],
+                "title": entry["title"],
+                "subtitle": entry["subtitle"],
+                "identity": song.get("identity") if song else "",
+                "path": song.get("path") if song else "",
+                "wave": song.get("wave", "") if song else "",
+                "available": bool(song),
+                "duplicate_count": song.get("duplicate_count", 1) if song else 0,
+            })
+        # Keep one shared row list: PlaylistSongModel.move_row() mutates this
+        # same object, so _playlist_rows must never be moved independently.
+        self._playlist_rows = rows
+        self.playlist_model.setRows(rows)
+
+    def _update_filter_options(self, result: dict) -> None:
+        self._platform_options = ["All platforms"] + list(result.get("platforms", []))
+        self._version_options = ["All versions"] + list(result.get("versions", []))
+        self._category_options = list(CATEGORY_OPTIONS)
+        self.filtersChanged.emit()
+
+    @Slot()
+    def refreshLibrary(self):  # noqa: N802 - QML API
+        if self._busy:
+            return
+        if not self._songs_root.is_dir():
+            self._warn("SONGS FOLDER NOT FOUND", f"The configured Songs folder does not exist: {self._songs_root}. Choose the correct YataiDON Songs folder.")
+            return
+        self._busy = True
+        self.busyChanged.emit()
+        self._set_status("Scanning the full Songs library and loading ESE memberships…")
+        thread = QThread(self)
+        worker = ScanWorker(self._songs_root, self.cache_path)
+        worker.moveToThread(thread)
+        thread.started.connect(worker.run)
+        worker.finished.connect(self._on_scan_finished)
+        worker.failed.connect(self._on_scan_failed)
+        worker.finished.connect(thread.quit)
+        worker.failed.connect(thread.quit)
+        worker.finished.connect(worker.deleteLater)
+        worker.failed.connect(worker.deleteLater)
+        thread.finished.connect(thread.deleteLater)
+        thread.finished.connect(self._on_thread_finished)
+        self._scan_thread = thread
+        self._scan_worker = worker
+        thread.start()
+
+    @Slot(dict)
+    def _on_scan_finished(self, result: dict) -> None:
+        self._catalog_rows = list(result.get("songs", []))
+        self._selected_count = 0
+        self.selectionChanged.emit()
+        for row in self._catalog_rows:
+            row["selected"] = False
+        self.songs_source.setRows(self._catalog_rows)
+        self.songs_proxy.invalidateFilter()
+        self.songs_proxy.sort(-1, Qt.SortOrder.AscendingOrder)
+        self.songs_proxy.sort(0, Qt.SortOrder.AscendingOrder)
+        self._update_filter_options(result)
+        self.catalogViewReset.emit()
+        self.visibleCountChanged.emit()
+        # A full scan is also the app's playlist refresh. Do not disturb an
+        # unsaved draft, but reload saved playlists to pick up external edits.
+        if self._current_folder:
+            previous_folder = self._current_folder.casefold()
+            was_dirty = self._dirty
+            self._playlists = load_playlists_from_songs(self._songs_root)
+            matching = next((i for i, p in enumerate(self._playlists)
+                             if str(p.get("folder", "")).casefold() == previous_folder), None)
+            if was_dirty:
+                # Keep in-memory edits intact during a library refresh.
+                self._current_playlist_index = matching if matching is not None else -1
+                self._sync_playlist_model()
+            elif matching is not None:
+                self._select_playlist_data(matching)
+            else:
+                self._current_playlist_index = -1
+                self._current_folder = ""
+                self._current_entries = []
+                self._dirty = False
+                self.dirtyChanged.emit()
+                self._sync_playlist_model()
+            self.playlistNamesChanged.emit()
+            self.playlistChanged.emit()
+        self._summary = (
+            f"{result.get('tja_files', 0):,} TJA files · {result.get('logical_songs', 0):,} catalog entries · "
+            f"{result.get('playlistable', 0):,} playlistable · "
+            f"{result.get('outside_ese_songs', 0):,} outside ESE · "
+            f"{result.get('hashless', 0):,} without hashes · "
+            f"{result.get('stale_db_cache', 0):,} stale DB stamps · "
+            f"{result.get('parsed', 0):,} parsed / {result.get('reused', 0):,} reused"
+        )
+        self.summaryChanged.emit()
+        self.songCountChanged.emit()
+        note = result.get("database_note") or ""
+        self._set_status(note or (
+            f"Library ready. {result.get('ese_entries', 0):,} ESE memberships loaded; "
+            f"{result.get('removed_cache_entries', 0):,} removed cache entries cleaned."
+        ))
+
+    @Slot(str)
+    def _on_scan_failed(self, message: str) -> None:
+        self._warn("LIBRARY SCAN FAILED", f"The library could not be scanned. Check the Songs folder and file permissions.\n\nDetails: {message}")
+
+    @Slot()
+    def _on_thread_finished(self) -> None:
+        self._scan_worker = None
+        self._scan_thread = None
+        if self._busy:
+            self._busy = False
+            self.busyChanged.emit()
+
+    @Slot(str)
+    def chooseSongsRoot(self, path: str):  # noqa: N802 - QML API
+        candidate = Path(str(path or "")).expanduser()
+        if self._dirty:
+            self._warn("SAVE OR REVERT FIRST", "You have unsaved playlist changes. Save or revert the current playlist before changing the Songs folder.")
+            return
+        if not candidate.is_dir():
+            self._warn("FOLDER NOT FOUND", "The selected folder doesn't exist or is no longer accessible. Choose an existing YataiDON Songs folder.")
+            return
+        if not any(candidate.rglob("*.tja")):
+            self._warn("NO TJA CHARTS FOUND", "The selected folder doesn't contain any .tja files. Choose the YataiDON Songs folder that contains your installed song library.")
+            return
+        self._songs_root = candidate
+        self._save_settings()
+        self.songsRootChanged.emit()
+        self._catalog_rows = []
+        self.songs_source.setRows([])
+        self._current_folder = ""
+        self._load_saved_playlists()
+        self.refreshLibrary()
+
+    @Slot(str)
+    def setSearch(self, value: str):  # noqa: N802 - QML API
+        self.songs_proxy.set_search(value)
+        self.visibleCountChanged.emit()
+        self.catalogViewReset.emit()
+
+    @Slot(str)
+    def setPlatformFilter(self, value: str):  # noqa: N802 - QML API
+        self.songs_proxy.set_platform(value)
+        self.visibleCountChanged.emit()
+        self.catalogViewReset.emit()
+
+    @Slot(str)
+    def setVersionFilter(self, value: str):  # noqa: N802 - QML API
+        self.songs_proxy.set_version(value)
+        self.visibleCountChanged.emit()
+        self.catalogViewReset.emit()
+
+    @Slot(str)
+    def setCategoryFilter(self, value: str):  # noqa: N802 - QML API
+        self.songs_proxy.set_category(value)
+        self.visibleCountChanged.emit()
+        self.catalogViewReset.emit()
+
+    @Slot(str)
+    def setSortKey(self, value: str):  # noqa: N802 - QML API
+        self.songs_proxy.set_sort_key(value)
+        self.catalogViewReset.emit()
+
+    def _visible_source_rows(self) -> list[dict]:
+        visible: list[dict] = []
+        for row_index in range(self.songs_proxy.rowCount()):
+            proxy_index = self.songs_proxy.index(row_index, 0)
+            source_index = self.songs_proxy.mapToSource(proxy_index)
+            if source_index.isValid():
+                row = self.songs_source.rows[source_index.row()]
+                if row.get("playlistable"):
+                    visible.append(row)
+        return visible
+
+    def _visible_selectable_count(self) -> int:
+        return len(self._visible_source_rows())
+
+    @Slot(str, bool)
+    def setSongSelected(self, identity: str, selected: bool):  # noqa: N802 - QML API
+        self.songs_source.set_selected(identity, selected)
+        self._selected_count = sum(bool(row.get("selected")) for row in self._catalog_rows)
+        self.selectionChanged.emit()
+
+    @Slot(str)
+    def toggleSongSelected(self, identity: str):  # noqa: N802 - QML API
+        row = self.songs_source.row_for_identity(identity)
+        if not row or not row.get("playlistable"):
+            return
+        self.setSongSelected(identity, not bool(row.get("selected")))
+
+    @Slot()
+    def selectVisibleSongs(self):  # noqa: N802 - QML API
+        visible_rows = self._visible_source_rows()
+        self.songs_source.set_selected_many([row["identity"] for row in visible_rows], True)
+        self._selected_count = sum(bool(row.get("selected")) for row in self._catalog_rows)
+        self.selectionChanged.emit()
+        self._set_status(f"Selected {len(visible_rows):,} visible playlistable chart(s).")
+
+    @Slot()
+    def clearSongSelection(self):  # noqa: N802 - QML API
+        self.songs_source.clear_selected()
+        self._selected_count = 0
+        self.selectionChanged.emit()
+
+    @Slot(str)
+    def openSongFolder(self, identity: str):  # noqa: N802 - QML API
+        """Open the directory containing the selected TJA chart."""
+        row = self.songs_source.row_for_identity(identity)
+        if not row:
+            self._warn("SONG NOT IN CATALOG", "This chart is no longer in the current catalog. Refresh the library and try again.")
+            return
+        self._open_chart_folder(str(row.get("path") or ""))
+
+    @Slot(int)
+    def openPlaylistSongFolder(self, index: int):  # noqa: N802 - QML API
+        if not (0 <= index < len(self._playlist_rows)):
+            return
+        row = self._playlist_rows[index]
+        chart_path = str(row.get("path") or "")
+        if not chart_path:
+            self._warn("CHART FILE NOT FOUND", "This playlist entry isn't currently present in the installed Songs folder, so its containing folder can't be opened.")
+            return
+        self._open_chart_folder(chart_path)
+
+    def _open_chart_folder(self, chart_path: str) -> None:
+        chart = Path(chart_path)
+        folder = chart.parent
+        if not chart.is_file() or not folder.is_dir():
+            self._warn("SONG FOLDER NOT FOUND", f"The chart's containing folder is no longer available:\n{folder}")
+            return
+        try:
+            # The app targets Windows; os.startfile delegates folder opening to Explorer.
+            if hasattr(os, "startfile"):
+                os.startfile(str(folder))
+                self._set_status(f"Opened folder: {folder.name}")
+                return
+            opened = QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
+        except OSError as exc:
+            self._warn("COULD NOT OPEN SONG FOLDER", f"Windows couldn't open this folder:\n{folder}\n\n{exc}")
+            return
+        if opened:
+            self._set_status(f"Opened folder: {folder.name}")
+        else:
+            self._warn("COULD NOT OPEN SONG FOLDER", f"The file manager couldn't open this folder:\n{folder}")
+
+    @Slot(str)
+    def playSong(self, identity: str):  # noqa: N802 - QML API
+        row = self.songs_source.row_for_identity(identity)
+        if not row:
+            self._warn("SONG NOT IN CATALOG", "This chart is no longer in the current catalog. Refresh the library and try again.")
+            return
+        self._play_chart_audio(str(row.get("path") or ""), str(row.get("wave") or ""))
+
+    @Slot(int)
+    def playPlaylistSong(self, index: int):  # noqa: N802 - QML API
+        if not (0 <= index < len(self._playlist_rows)):
+            return
+        row = self._playlist_rows[index]
+        if not row.get("path"):
+            self._warn("CHART FILE NOT FOUND", "This playlist entry isn't currently present in the installed Songs folder. It can stay in the playlist, but it can't be played from this installation.")
+            return
+        self._play_chart_audio(str(row["path"]), str(row.get("wave") or ""))
+
+    def _play_chart_audio(self, chart_path: str, wave_reference: str = "") -> None:
+        audio_path, candidates = resolve_chart_audio(chart_path, wave_reference)
+        self._audio_candidates = candidates
+        self.audioCandidatesChanged.emit()
+        if audio_path:
+            self._open_path(str(audio_path))
+        elif candidates:
+            self._set_status(
+                f"Several audio files are in {Path(chart_path).parent.name}; choose the correct one to play."
+            )
+            self.audioSelectionRequested.emit()
+        else:
+            self._warn("NO AUDIO FILE FOUND", f"No supported audio file could be matched to {Path(chart_path).name}. Check that its WAVE file is present in the song folder.")
+
+    @Slot(int)
+    def openAudioCandidate(self, index: int):  # noqa: N802 - QML API
+        if not (0 <= index < len(self._audio_candidates)):
+            return
+        target = self._audio_candidates[index]
+        self._audio_candidates = []
+        self.audioCandidatesChanged.emit()
+        self._open_path(str(target))
+
+    def _open_path(self, path: str) -> None:
+        target = Path(path)
+        if not target.is_file():
+            self._warn("FILE NOT FOUND", f"The selected file no longer exists:\n{target}")
+            return
+        opened = QDesktopServices.openUrl(QUrl.fromLocalFile(str(target)))
+        if opened:
+            self._set_status(f"Opened {target.name}")
+        else:
+            self._warn("WINDOWS COULD NOT OPEN THIS FILE", f"Windows couldn't open {target.name} with its default application. Check that a default app is assigned to this file type.")
+
+    @Slot()
+    def addSelectedSongs(self):  # noqa: N802 - QML API
+        selected = [row for row in self._catalog_rows if row.get("selected")]
+        if not selected:
+            self._warn("NO SONGS SELECTED", "Select one or more songs in the catalog before choosing ADD SELECTED.")
+            return
+        existing = {
+            (entry["hash"], entry["title"], entry["subtitle"])
+            for entry in self._current_entries
+        }
+        added = 0
+        blocked = 0
+        for song in selected:
+            if not song.get("playlistable"):
+                blocked += 1
+                continue
+            entry = {
+                "hash": str(song.get("hash") or ""),
+                "title": str(song.get("title") or ""),
+                "subtitle": str(song.get("subtitle") or ""),
+            }
+            identity = (entry["hash"], entry["title"], entry["subtitle"])
+            if identity in existing:
+                continue
+            existing.add(identity)
+            self._current_entries.append(entry)
+            added += 1
+        self.songs_source.clear_selected()
+        self._selected_count = 0
+        self.selectionChanged.emit()
+        if added:
+            self._mark_dirty()
+        self._sync_playlist_model()
+        if blocked:
+            self._warn(
+                "SOME CHARTS COULDN'T BE ADDED",
+                f"{added:,} chart(s) were added. {blocked:,} chart(s) were skipped because they don't have a valid YataiDON chart hash. Those files can still be browsed and played, but YataiDON's playlist format can't represent them."
+            )
+        else:
+            self._set_status(f"Added {added} song(s). Existing duplicates within this playlist were skipped.")
+
+    @Slot(int)
+    def removePlaylistSong(self, index: int):  # noqa: N802 - QML API
+        if 0 <= index < len(self._current_entries):
+            del self._current_entries[index]
+            self._mark_dirty()
+            self._sync_playlist_model()
+
+    @Slot()
+    def unloadAllPlaylistSongs(self):  # noqa: N802 - QML API
+        if not self._current_entries:
+            self._set_status("The current playlist is already empty.")
+            return
+        removed = len(self._current_entries)
+        self._current_entries = []
+        self._mark_dirty()
+        self._sync_playlist_model()
+        self._set_status(f"Unloaded {removed:,} track(s). Save Playlist to write the empty list to disk.")
+
+    @Slot(int, int)
+    def movePlaylistSong(self, index: int, delta: int):  # noqa: N802 - QML API
+        self.reorderPlaylistSong(index, index + delta)
+
+    @Slot(int, int)
+    def reorderPlaylistSong(self, source_index: int, target_index: int):  # noqa: N802 - QML API
+        count = len(self._current_entries)
+        if not (0 <= int(source_index) < count):
+            return
+        source_index = int(source_index)
+        target_index = max(0, min(int(target_index), count - 1))
+        if source_index == target_index:
+            return
+        # Move the visible Qt model row with beginMoveRows/endMoveRows rather
+        # than resetting the entire ListView. _playlist_rows is the very same
+        # list object passed to PlaylistSongModel.setRows(), so the model move
+        # has already reordered it. Moving _playlist_rows again would undo or
+        # corrupt the visible order without emitting Qt model notifications.
+        if not self.playlist_model.move_row(source_index, target_index):
+            return
+        move_list_item(self._current_entries, source_index, target_index)
+        self._mark_dirty()
+
+    @Slot()
+    def newPlaylist(self):  # noqa: N802 - QML API
+        if self._dirty:
+            self._warn("SAVE OR REVERT FIRST", "This playlist has unsaved changes. Save or revert it before starting a new playlist.")
+            return
+        names = {name.casefold() for name in self.playlistNames}
+        base = "New Playlist"
+        candidate = base
+        suffix = 2
+        while candidate.casefold() in names:
+            candidate = f"{base} {suffix}"
+            suffix += 1
+        self._current_playlist_index = -1
+        self._current_folder = ""
+        self._current_playlist_name = candidate
+        self._current_playlist_description = ""
+        self._current_entries = []
+        self._dirty = False
+        self.dirtyChanged.emit()
+        self._sync_playlist_model()
+        self.playlistChanged.emit()
+        self._set_status("New playlist draft. Add songs, edit its name, then save.")
+
+    @Slot(int)
+    def selectPlaylist(self, index: int):  # noqa: N802 - QML API
+        if not (0 <= index < len(self._playlists)):
+            return
+        if index == self._current_playlist_index:
+            self.playlistChanged.emit()
+            return
+        if self._dirty:
+            self._warn("SAVE OR REVERT FIRST", "You have unsaved changes in the current playlist. Save or revert them before switching to another playlist.")
+            self.playlistChanged.emit()
+            return
+        self._select_playlist_data(index)
+        self.playlistChanged.emit()
+
+    @Slot(str)
+    def setCurrentPlaylistName(self, value: str):  # noqa: N802 - QML API
+        # Ignore accidental whitespace at the beginning/end of the entry while
+        # preserving spaces between words in the playlist name.
+        value = str(value).strip()
+        if value != self._current_playlist_name:
+            self._current_playlist_name = value
+            self._mark_dirty()
+
+    @Slot(str)
+    def setCurrentPlaylistDescription(self, value: str):  # noqa: N802 - QML API
+        value = str(value)
+        if value != self._current_playlist_description:
+            self._current_playlist_description = value
+            self._mark_dirty()
+
+    @Slot(float)
+    def setUiZoom(self, value: float):  # noqa: N802 - QML API
+        zoom = round(min(1.5, max(0.8, float(value))), 2)
+        if abs(zoom - self._ui_zoom) >= 0.005:
+            self._ui_zoom = zoom
+            self._save_settings()
+            self.uiZoomChanged.emit()
+
+    @Slot()
+    def savePlaylist(self):  # noqa: N802 - QML API
+        try:
+            name = validate_playlist_name(self._current_playlist_name)
+            # Keep the displayed/property value consistent with the folder name
+            # that is actually written to disk.
+            if name != self._current_playlist_name:
+                self._current_playlist_name = name
+                self.playlistChanged.emit()
+            root = self._songs_root / "TJAPlaylister"
+            old_folder = root / self._current_folder if self._current_folder else None
+            new_folder = root / name
+            if new_folder.exists() and old_folder and path_key(new_folder) != path_key(old_folder):
+                self._warn("PLAYLIST NAME ALREADY IN USE", f"A playlist named '{name}' already exists. Choose a different name or open the existing playlist.")
+                return
+            if new_folder.exists() and not old_folder and any(
+                p.is_dir() and p.name.casefold() == name.casefold() for p in root.iterdir()
+            ):
+                self._warn("PLAYLIST NAME ALREADY IN USE", f"A playlist named '{name}' already exists. Choose a different name or open the existing playlist.")
+                return
+            saved_dir = write_playlist_for_songs(
+                self._songs_root, name, self._current_playlist_description, self._current_entries
+            )
+            if old_folder and path_key(old_folder) != path_key(saved_dir) and old_folder.is_dir():
+                # Only delete the two files owned by this app; preserve any
+                # unrelated user files that happen to live in the folder.
+                (old_folder / "box.def").unlink(missing_ok=True)
+                (old_folder / "song_list.txt").unlink(missing_ok=True)
+                try:
+                    old_folder.rmdir()
+                except OSError:
+                    pass
+            self._playlists = load_playlists_from_songs(self._songs_root)
+            wanted = saved_dir.name.casefold()
+            selected = next((i for i, p in enumerate(self._playlists)
+                             if str(p.get("folder", "")).casefold() == wanted), -1)
+            if selected >= 0:
+                self._select_playlist_data(selected)
+            self._dirty = False
+            self.dirtyChanged.emit()
+            self.playlistNamesChanged.emit()
+            self.playlistChanged.emit()
+            self._set_status(f"Saved playlist '{name}' ({len(self._current_entries)} songs).")
+        except Exception as exc:
+            self._warn("PLAYLIST COULDN'T BE SAVED", f"The playlist wasn't written to disk. Your current draft is still loaded.\n\nDetails: {exc}")
+
+    @Slot()
+    def deletePlaylist(self):  # noqa: N802 - QML API
+        if self._dirty:
+            self._warn("SAVE OR REVERT FIRST", "This playlist has unsaved changes. Save or revert them before deleting the playlist.")
+            return
+        if not self._current_folder:
+            self._warn("UNSAVED PLAYLIST DRAFT", "This playlist hasn't been saved yet, so there are no playlist files to delete. Save it first or discard the draft with REVERT.")
+            return
+        folder = self._songs_root / "TJAPlaylister" / self._current_folder
+        try:
+            (folder / "box.def").unlink(missing_ok=True)
+            (folder / "song_list.txt").unlink(missing_ok=True)
+            try:
+                folder.rmdir()
+            except OSError:
+                pass
+            self._playlists = load_playlists_from_songs(self._songs_root)
+            if self._playlists:
+                self._select_playlist_data(0)
+            else:
+                self._current_playlist_index = -1
+                self._current_folder = ""
+                self._current_playlist_name = "My Playlist"
+                self._current_playlist_description = ""
+                self._current_entries = []
+                self._dirty = False
+                self.dirtyChanged.emit()
+                self._sync_playlist_model()
+            self.playlistNamesChanged.emit()
+            self.playlistChanged.emit()
+            self._set_status("Playlist deleted. Other files in its folder, if any, were preserved.")
+        except Exception as exc:
+            self._warn("PLAYLIST COULDN'T BE DELETED", f"The playlist files could not be removed.\n\nDetails: {exc}")
+
+    @Slot()
+    def revertPlaylist(self):  # noqa: N802 - QML API
+        if self._current_folder:
+            folder = self._current_folder.casefold()
+            self._playlists = load_playlists_from_songs(self._songs_root)
+            selected = next((i for i, p in enumerate(self._playlists)
+                             if str(p.get("folder", "")).casefold() == folder), None)
+            if selected is not None:
+                self._select_playlist_data(selected)
+            else:
+                self._current_folder = ""
+                self._current_playlist_index = -1
+                self._current_playlist_name = "My Playlist"
+                self._current_playlist_description = ""
+                self._current_entries = []
+                self._dirty = False
+                self.dirtyChanged.emit()
+                self._sync_playlist_model()
+                self.playlistChanged.emit()
+        else:
+            self._current_playlist_name = "My Playlist"
+            self._current_playlist_description = ""
+            self._current_entries = []
+            self._dirty = False
+            self.dirtyChanged.emit()
+            self._sync_playlist_model()
+            self.playlistChanged.emit()
+        self._set_status("Unsaved playlist changes reverted.")
+
+    @Slot()
+    def selectFirstPlaylist(self):  # noqa: N802 - QML API
+        if self._playlists:
+            self.selectPlaylist(0)
+
+    @Slot()
+    def prepareForShutdown(self):  # noqa: N802 - QML API
+        """Mark teardown before QML begins destroying its bindings."""
+        self._shutting_down = True
+        thread = self._scan_thread
+        if thread is not None and thread.isRunning():
+            thread.requestInterruption()
+            # The current scanner is finite and read-only; let it finish before
+            # the application destroys its QObject tree.
+            thread.wait(5000)
