@@ -1,5 +1,7 @@
 # TJAPlaylister
 
+Do you have option paralysis when choosing Taiko charts in large PC builds?
+
 TJAPlaylister is a Windows desktop application for creating and managing playlists for **YataiDON** without copying or moving the original TJA charts or their audio files.
 
 It scans the installed Songs library, provides search and metadata filters, and writes playlists in the `box.def` and `song_list.txt` format used by YataiDON.
