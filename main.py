@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 from PySide6.QtCore import QCoreApplication, QStandardPaths, QTimer, QUrl
-from PySide6.QtGui import QGuiApplication
+from PySide6.QtGui import QGuiApplication, QIcon
 from PySide6.QtQml import QQmlApplicationEngine, QQmlEngine
 from PySide6.QtQuickControls2 import QQuickStyle
 
@@ -26,6 +26,8 @@ def main() -> int:
     QCoreApplication.setApplicationName("TJAPlaylister")
     app = QGuiApplication(sys.argv)
     app.setApplicationDisplayName("TJAPlaylister")
+    project_root = Path(__file__).resolve().parent
+    app.setWindowIcon(QIcon(str(project_root / "icon.ico")))
 
     data_location = Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppLocalDataLocation))
     data_location.mkdir(parents=True, exist_ok=True)
@@ -41,7 +43,7 @@ def main() -> int:
     engine.rootContext().setContextProperty("songsModel", bridge.songs_proxy)
     engine.rootContext().setContextProperty("playlistSongsModel", bridge.playlist_model)
     _KEEPALIVE.extend((bridge, engine))
-    qml_path = Path(__file__).resolve().parent / "qml" / "Main.qml"
+    qml_path = project_root / "qml" / "Main.qml"
     engine.load(QUrl.fromLocalFile(str(qml_path)))
     if not engine.rootObjects():
         return 1

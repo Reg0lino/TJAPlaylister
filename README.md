@@ -1,7 +1,5 @@
 # TJAPlaylister
 
-Do you have option paralysis when choosing Taiko charts in large PC builds?
-
 TJAPlaylister is a Windows desktop application for creating and managing playlists for **YataiDON** without copying or moving the original TJA charts or their audio files.
 
 It scans the installed Songs library, provides search and metadata filters, and writes playlists in the `box.def` and `song_list.txt` format used by YataiDON.
@@ -105,29 +103,29 @@ The only third-party runtime dependency is PySide6. Catalog parsing, SQLite acce
 
 ## Install and run
 
-Open PowerShell in the project directory.
+Extract the project folder to a location you want to keep, then double-click **`Launch_TJAPlaylister.bat`**. Use that launcher for normal use instead of opening `main.py` directly.
 
-Create and activate a virtual environment:
+On first launch, the launcher:
+
+- Creates the project's `.venv` if it does not exist.
+- Installs PySide6 into that environment, and only reinstalls dependencies when `requirements.txt` changes.
+- Creates or refreshes a **TJAPlaylister** shortcut on the actual Windows Desktop folder, including redirected or OneDrive-backed Desktops. The shortcut uses `icon.ico` and launches the same updater-aware batch file.
+- Checks GitHub for updates and asks before applying one. An unavailable connection does not prevent the local app from starting.
+
+The updater protects local data. For a Git checkout, it only pulls on a clean `main` branch and only when the update is a fast-forward. For a ZIP installation, it updates an explicit list of application files. Neither path replaces `.venv`, the YataiDON Songs folder, playlists, local databases, or application cache data.
+
+After launch, choose the YataiDON `Songs` folder if the default path is not correct. The initial catalog scan can take longer than later scans because the local metadata cache is being populated.
+
+### Manual / developer launch
+
+The automatic launcher is recommended for everyday use. To run manually from PowerShell:
 
 ```powershell
 py -3 -m venv .venv
-.\.venv\Scripts\Activate.ps1
+.\.venv\Scripts\python.exe -m pip install --upgrade pip
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe main.py
 ```
-
-Install the dependencies:
-
-```powershell
-python -m pip install --upgrade pip
-python -m pip install -r requirements.txt
-```
-
-Launch the application:
-
-```powershell
-python main.py
-```
-
-On first launch, choose the YataiDON `Songs` folder if the default path is not correct. The initial catalog scan can take longer than later scans because the local metadata cache is being populated.
 
 ## Run the tests
 
@@ -161,6 +159,12 @@ Both tools are diagnostic utilities, not required for normal application use. Au
 ```text
 TJAPlaylister/
 ├── main.py
+├── Launch_TJAPlaylister.bat
+├── Update-TJAPlaylister.ps1
+├── Install_TJAPlaylister_Dependencies.ps1
+├── Create_Desktop_Shortcut.ps1
+├── icon.png
+├── icon.ico
 ├── tja_playlister_app.py
 ├── tja_playlister_audio.py
 ├── tja_playlister_catalog.py
@@ -169,8 +173,6 @@ TJAPlaylister/
 ├── tja_playlister_integrity_audit.py
 ├── tja_playlister_source_audit.py
 ├── requirements.txt
-├── icon.ico
-├── icon.png
 ├── qml/
 │   └── Main.qml
 └── test_*.py

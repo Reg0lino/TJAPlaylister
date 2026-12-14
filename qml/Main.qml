@@ -16,10 +16,11 @@ ApplicationWindow {
     property color panel: "#090b0d"
     property color panelAlt: "#0d1013"
     property color line: "#30373e"
-    property color muted: "#8b969f"
-    property color textMain: "#e8edf1"
-    property color taikoRed: "#ed3b3b"
-    property color blue: "#68aef5"
+    property color muted: "#9ca7ad"
+    property color textMain: "#F8F0DA"
+    property color taikoRed: "#BD3D31"
+    property color blue: "#57B8CA"
+    property color coral: "#EE6F5E"
     property real baseFontScale: 1.12
     property real uiZoom: bridge.uiZoom
 
@@ -27,6 +28,28 @@ ApplicationWindow {
         if (values === undefined || values === null || values.length === 0)
             return fallback
         return values.join(" · ")
+    }
+
+    function escapeRichText(value) {
+        return String(value || "")
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;")
+            .replace(/\"/g, "&quot;")
+    }
+
+    function statusWithHighlightedLibraryCount(value) {
+        return escapeRichText(value).replace(
+            /(Library ready\.\s*)([\d,]+)/i,
+            '$1<font color="#57B8CA"><b>$2</b></font>'
+        )
+    }
+
+    function summaryWithHighlightedTjaCount(value) {
+        return escapeRichText(value).replace(
+            /^([\d,]+)(?=\s+TJA files\b)/i,
+            '<font color="#EE6F5E"><b>$1</b></font>'
+        )
     }
 
     function categoryDisplayName(value) {
@@ -476,16 +499,19 @@ ApplicationWindow {
                     anchors.leftMargin: 16
                     anchors.rightMargin: 14
                     spacing: 12
-                    Rectangle {
-                        Layout.preferredWidth: 34
-                        Layout.preferredHeight: 34
-                        color: window.taikoRed
-                        Text { anchors.centerIn: parent; text: "太"; color: "#080a0c"; font.pixelSize: Math.round(20 * window.baseFontScale); font.bold: true }
+                    Image {
+                        source: Qt.resolvedUrl("../icon.png")
+                        Layout.preferredWidth: 46
+                        Layout.preferredHeight: 46
+                        Layout.alignment: Qt.AlignVCenter
+                        fillMode: Image.PreserveAspectFit
+                        smooth: true
+                        mipmap: true
                     }
                     Column {
                         spacing: 1
                         Text { text: "TJAPlaylister"; color: window.textMain; font.pixelSize: Math.round(16 * window.baseFontScale); font.bold: true }
-                        Text { text: "YATAIDON PLAYLIST MANAGER"; color: window.muted; font.pixelSize: Math.round(9 * window.baseFontScale); font.letterSpacing: 1.4 }
+                        Text { text: "YATAIDON PLAYLIST MANAGER"; color: window.blue; font.pixelSize: Math.round(9 * window.baseFontScale); font.letterSpacing: 1.4 }
                     }
                     Rectangle { Layout.preferredWidth: 1; Layout.fillHeight: true; Layout.margins: 8; color: window.line }
                     ColumnLayout {
@@ -494,7 +520,7 @@ ApplicationWindow {
                         Text {
                             text: "SONGS FOLDER"
                             color: window.textMain
-                            font.pixelSize: Math.round(12 * window.baseFontScale)
+                            font.pixelSize: Math.round(13 * window.baseFontScale)
                             font.bold: true
                             font.letterSpacing: 0.8
                         }
@@ -1340,7 +1366,7 @@ ApplicationWindow {
             // Status / diagnostics footer
             Rectangle {
                 Layout.fillWidth: true
-                Layout.preferredHeight: 56
+                Layout.preferredHeight: 62
                 color: window.panel
                 border.color: window.line
                 border.width: 1
@@ -1355,18 +1381,26 @@ ApplicationWindow {
                         Layout.fillWidth: true
                         Text {
                             Layout.fillWidth: true
-                            text: bridge.status
+                            text: window.statusWithHighlightedLibraryCount(bridge.status)
+                            textFormat: Text.RichText
                             color: window.textMain
-                            font.pixelSize: Math.round(10 * window.baseFontScale)
+                            font.pixelSize: Math.round(11 * window.baseFontScale)
                             elide: Text.ElideRight
                         }
-                        Text { text: bridge.isBusy ? "WORKING" : "LOCAL DATA"; color: bridge.isBusy ? window.taikoRed : "#79c28b"; font.pixelSize: Math.round(9 * window.baseFontScale); font.bold: true }
+                        Text {
+                            text: bridge.isBusy ? "WORKING" : "LOCAL DATA"
+                            color: bridge.isBusy ? window.coral : window.blue
+                            font.pixelSize: Math.round(12 * window.baseFontScale)
+                            font.bold: true
+                            font.letterSpacing: 0.8
+                        }
                     }
                     Text {
                         Layout.fillWidth: true
-                        text: bridge.summary
+                        text: window.summaryWithHighlightedTjaCount(bridge.summary)
+                        textFormat: Text.RichText
                         color: window.muted
-                        font.pixelSize: Math.round(9 * window.baseFontScale)
+                        font.pixelSize: Math.round(10 * window.baseFontScale)
                         elide: Text.ElideRight
                     }
                 }

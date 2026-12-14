@@ -51,3 +51,9 @@ dist/
 # Windows Explorer metadata
 Thumbs.db
 Desktop.ini
+# One-time development patch helpers (not part of the application)
+Apply_TJAPlaylister_Branding.ps1
+Apply_TJAPlaylister_Readme_Addendum.ps1
+README_Launcher_Addendum.md
+patch_tjaplaylister_other_count.py
+patch_tjaplaylister_test_expectations.py
