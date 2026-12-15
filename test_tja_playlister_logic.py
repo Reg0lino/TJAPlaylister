@@ -11,6 +11,7 @@ from tja_playlister_logic import (
     classify_tja_category,
     move_list_item,
     normalize_search_query,
+    sort_playlist_entries,
 )
 
 
@@ -222,6 +223,66 @@ class TestSmallUiLogic(unittest.TestCase):
                     catalog_sort_key(unclassified_with_field, key),
                 )
 
+
+
+class TestPlaylistArrangement(unittest.TestCase):
+    def setUp(self):
+        self.entries = [
+            {"hash": "h10", "title": "Song 10", "subtitle": "Artist B"},
+            {"hash": "h2", "title": "Song 2", "subtitle": "Artist A"},
+            {"hash": "h3", "title": "Song 3", "subtitle": "Artist C"},
+        ]
+        self.catalog = [
+            {
+                "hash": "h10", "title": "Song 10", "subtitle": "Artist B",
+                "category": "Anime", "categories": ["Anime"], "genre": "Rock",
+                "last_modified": 10, "ese_versions": ["Arcade 2"],
+                "song_folder": "Pack 10/Song", "path": "/Songs/Pack 10/Song/chart.tja",
+                "levels": "5,8,-1,-1,-1",
+            },
+            {
+                "hash": "h2", "title": "Song 2", "subtitle": "Artist A",
+                "category": "Pop", "categories": ["Pop"], "genre": "Game",
+                "last_modified": 20, "ese_versions": ["Arcade 10"],
+                "song_folder": "Pack 2/Song", "path": "/Songs/Pack 2/Song/chart.tja",
+                "levels": "5,10,-1,-1,-1",
+            },
+            {
+                "hash": "h3", "title": "Song 3", "subtitle": "Artist C",
+                "category": "Other", "categories": ["Other"], "genre": "Pop",
+                "last_modified": 30, "ese_versions": [],
+                "song_folder": "Pack 3/Song", "path": "/Songs/Pack 3/Song/chart.tja",
+                "levels": "5,6,-1,-1,-1",
+            },
+        ]
+
+    def test_title_sort_uses_natural_numbers_and_keeps_other_last(self):
+        arranged = sort_playlist_entries(self.entries, self.catalog, "title")
+        self.assertEqual([row["title"] for row in arranged], ["Song 2", "Song 10", "Song 3"])
+
+    def test_artist_sort_uses_subtitle(self):
+        arranged = sort_playlist_entries(self.entries, self.catalog, "artist")
+        self.assertEqual([row["subtitle"] for row in arranged], ["Artist A", "Artist B", "Artist C"])
+
+    def test_category_sort_uses_fixed_taiko_order_with_other_last(self):
+        arranged = sort_playlist_entries(self.entries, self.catalog, "category")
+        self.assertEqual([row["title"] for row in arranged], ["Song 2", "Song 10", "Song 3"])
+
+    def test_difficulty_sort_places_highest_chart_first(self):
+        arranged = sort_playlist_entries(self.entries, self.catalog, "difficulty")
+        self.assertEqual([row["title"] for row in arranged], ["Song 2", "Song 10", "Song 3"])
+
+    def test_sort_does_not_mutate_source_order_and_keeps_unmatched_entries(self):
+        entries = self.entries + [{"hash": "missing", "title": "Unmatched", "subtitle": ""}]
+        before = list(entries)
+        arranged = sort_playlist_entries(entries, self.catalog, "title")
+        self.assertEqual(entries, before)
+        self.assertEqual(len(arranged), len(entries))
+        self.assertEqual(arranged[-1]["title"], "Unmatched")
+
+    def test_unknown_sort_key_is_rejected(self):
+        with self.assertRaises(ValueError):
+            sort_playlist_entries(self.entries, self.catalog, "not-a-field")
 
 
 if __name__ == "__main__":

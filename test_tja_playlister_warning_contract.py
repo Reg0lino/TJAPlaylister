@@ -73,6 +73,22 @@ class TestBlockingWarningContract(unittest.TestCase):
         self.assertIn('color: "#17090b"', self.qml)
         self.assertIn("UNDERSTOOD", self.qml)
 
+    def test_playlist_arrangement_has_large_list_confirmation_and_remains_editable(self):
+        self.assertIn('id: playlistArrangeCombo', self.qml)
+        self.assertIn('if (playlistList.count > 20)', self.qml)
+        self.assertIn('playlistSortWarning.open()', self.qml)
+        self.assertIn('onAccepted: bridge.arrangePlaylist(window.pendingPlaylistSortKey)', self.qml)
+        self.assertIn('bridge.reorderPlaylistSong(source, target)', self.qml)
+
+    def test_manual_reordering_returns_arrange_control_to_manual_mode(self):
+        self.assertIn("arrangePlaylist", self.methods)
+        self.assertIn("sort_playlist_entries", ast.unparse(self.methods["arrangePlaylist"]))
+        self.assertIn("_set_playlist_arrange_index(0)", ast.unparse(self.methods["reorderPlaylistSong"]))
+
+    def test_bulk_unload_warning_appears_above_five_tracks(self):
+        self.assertIn('if (playlistList.count > 5)', self.qml)
+        self.assertIn('bulkUnloadWarning.open()', self.qml)
+
     def test_routine_status_messages_remain_footer_only(self):
         self.assertIn('self._set_status("Scanning the full Songs library', APP_PATH.read_text(encoding="utf-8"))
         self.assertIn('self._set_status("New playlist draft.', APP_PATH.read_text(encoding="utf-8"))

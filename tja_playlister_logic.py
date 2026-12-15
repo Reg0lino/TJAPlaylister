@@ -26,6 +26,12 @@ ALL_CATEGORIES_LABEL = "All Categories"
 CATEGORY_OPTIONS = (ALL_CATEGORIES_LABEL,) + tuple(x[0] for x in TAIKO_CATEGORY_DEFINITIONS) + (OTHER_CATEGORY,)
 CATEGORY_ORDER = {label: i for i, label in enumerate(CATEGORY_OPTIONS[1:])}
 
+# Playlist sort choices share the catalog sort semantics.
+PLAYLIST_SORT_KEYS = frozenset({
+    "title", "artist", "modified", "category", "genre",
+    "ese version", "song folder", "difficulty",
+})
+
 def _category_normalize(value: str) -> str:
     text = str(value or "").casefold().strip()
     text = re.sub(r"^\s*\d+\s*[-_.:)]*\s*", "", text)
@@ -195,3 +201,40 @@ def catalog_sort_key(row: dict[str, Any], sort_key: str) -> tuple[Any, ...]:
     # Keep the tuple shape stable for existing callers: unclassified songs are
     # always last, then missing values for the selected sort field, then value.
     return (is_unclassified, (int(missing_value), _primary_value_key(primary)), tie)
+
+
+def sort_playlist_entries(
+    entries: list[dict[str, Any]],
+    catalog_rows: list[dict[str, Any]],
+    sort_key: str,
+) -> list[dict[str, Any]]:
+    """Return playlist entries sorted with the same rules as the song catalog.
+
+    Exact YataiDON identity triples are used to attach local catalog metadata.
+    Missing catalog matches remain present and sort as unclassified entries.
+    Python's stable sort preserves existing order when sort keys are equal.
+    """
+    key = str(sort_key or "title").casefold().replace("_", " ")
+    if key not in PLAYLIST_SORT_KEYS:
+        raise ValueError(f"Unsupported playlist sort key: {sort_key}")
+
+    catalog_by_identity = {
+        (
+            str(row.get("hash") or ""),
+            str(row.get("title") or ""),
+            str(row.get("subtitle") or ""),
+        ): row
+        for row in catalog_rows
+    }
+
+    def entry_key(entry: dict[str, Any]) -> tuple[Any, ...]:
+        identity = (
+            str(entry.get("hash") or ""),
+            str(entry.get("title") or ""),
+            str(entry.get("subtitle") or ""),
+        )
+        row = dict(catalog_by_identity.get(identity) or {})
+        row["hash"], row["title"], row["subtitle"] = identity
+        return catalog_sort_key(row, key)
+
+    return sorted(entries, key=entry_key)

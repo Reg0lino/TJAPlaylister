@@ -23,6 +23,7 @@ ApplicationWindow {
     property color coral: "#EE6F5E"
     property real baseFontScale: 1.12
     property real uiZoom: bridge.uiZoom
+    property string pendingPlaylistSortKey: "title"
 
     function listText(values, fallback) {
         if (values === undefined || values === null || values.length === 0)
@@ -227,6 +228,63 @@ ApplicationWindow {
                 color: window.textMain
                 wrapMode: Text.WordWrap
                 font.pixelSize: Math.round(13 * window.baseFontScale)
+            }
+        }
+        onAccepted: bridge.unloadAllPlaylistSongs()
+    }
+
+    Dialog {
+        id: playlistSortWarning
+        modal: true
+        title: "Replace the current playlist order?"
+        standardButtons: Dialog.Yes | Dialog.Cancel
+        anchors.centerIn: parent
+        width: Math.min(520, window.width - 40)
+        background: Rectangle { color: "#17090b"; border.color: window.taikoRed; border.width: 2; radius: 0 }
+        contentItem: ColumnLayout {
+            spacing: 9
+            Text {
+                text: "LARGE PLAYLIST REORDER"
+                color: window.coral
+                font.pixelSize: Math.round(18 * window.baseFontScale)
+                font.bold: true
+                font.letterSpacing: 1
+            }
+            Text {
+                Layout.fillWidth: true
+                text: "This will replace the current drag order of " + playlistList.count + " tracks with the selected arrangement. You can still drag tracks or use the arrows afterward. Nothing is saved until you choose SAVE PLAYLIST. Continue?"
+                color: window.textMain
+                wrapMode: Text.WordWrap
+                font.pixelSize: Math.round(14 * window.baseFontScale)
+            }
+        }
+        onAccepted: bridge.arrangePlaylist(window.pendingPlaylistSortKey)
+        onRejected: playlistArrangeCombo.currentIndex = bridge.playlistArrangeIndex
+    }
+
+    Dialog {
+        id: bulkUnloadWarning
+        modal: true
+        title: "Unload a large playlist?"
+        standardButtons: Dialog.Yes | Dialog.Cancel
+        anchors.centerIn: parent
+        width: Math.min(520, window.width - 40)
+        background: Rectangle { color: "#17090b"; border.color: window.taikoRed; border.width: 2; radius: 0 }
+        contentItem: ColumnLayout {
+            spacing: 9
+            Text {
+                text: "BULK UNLOAD WARNING"
+                color: window.coral
+                font.pixelSize: Math.round(18 * window.baseFontScale)
+                font.bold: true
+                font.letterSpacing: 1
+            }
+            Text {
+                Layout.fillWidth: true
+                text: "You are about to remove all " + playlistList.count + " tracks from this playlist draft. The original TJA files and audio remain untouched, but this playlist will be empty when saved. Continue?"
+                color: window.textMain
+                wrapMode: Text.WordWrap
+                font.pixelSize: Math.round(14 * window.baseFontScale)
             }
         }
         onAccepted: bridge.unloadAllPlaylistSongs()
@@ -772,7 +830,7 @@ ApplicationWindow {
                                                     }
                                                     Text {
                                                         Layout.fillWidth: true
-                                                        text: "ARTIST / SUBTITLE  " + (model.subtitle.length ? model.subtitle : "Not listed")
+                                                        text: model.subtitle.length ? model.subtitle : "Not listed"
                                                         color: model.subtitle.length ? "#b8c1c8" : "#65717a"
                                                         font.pixelSize: Math.round(11 * window.baseFontScale)
                                                         elide: Text.ElideRight
@@ -1048,7 +1106,31 @@ ApplicationWindow {
 
                         RowLayout {
                             Layout.fillWidth: true
+                            spacing: 7
                             Text { text: "PLAY ORDER"; color: window.taikoRed; font.pixelSize: Math.round(11 * window.baseFontScale); font.bold: true; font.letterSpacing: 1 }
+                            DarkCombo {
+                                id: playlistArrangeCombo
+                                Layout.preferredWidth: 176
+                                model: ["Manual / Drag Order", "Title", "Artist / Subtitle", "Last Modified", "Category", "Genre", "ESE Version", "Song Folder", "Difficulty"]
+                                currentIndex: bridge.playlistArrangeIndex
+                                enabled: playlistList.count > 1
+                                onActivated: function(index) {
+                                    const keys = ["", "title", "artist", "modified", "category", "genre", "ese version", "song folder", "difficulty"]
+                                    const key = keys[index] || ""
+                                    if (!key) {
+                                        bridge.setPlaylistManualOrder()
+                                        return
+                                    }
+                                    window.pendingPlaylistSortKey = key
+                                    if (playlistList.count > 20) {
+                                        currentIndex = bridge.playlistArrangeIndex
+                                        playlistSortWarning.open()
+                                    } else {
+                                        bridge.arrangePlaylist(key)
+                                    }
+                                }
+                                ToolTip.text: "Replace the current playlist order using title, artist, category, genre, version, folder, date, or difficulty. You can still manually reorder afterward."
+                            }
                             Item { Layout.fillWidth: true }
                             Text { text: "DRAG TO REORDER  ·  " + playlistList.count + " TRACKS"; color: window.muted; font.pixelSize: Math.round(9 * window.baseFontScale) }
                             FlatButton {
@@ -1057,7 +1139,12 @@ ApplicationWindow {
                                 quiet: true
                                 enabled: playlistList.count > 0
                                 ToolTip.text: "Remove every track from this playlist draft; save to write the empty playlist"
-                                onClicked: unloadAllDialog.open()
+                                onClicked: {
+                                    if (playlistList.count > 5)
+                                        bulkUnloadWarning.open()
+                                    else
+                                        unloadAllDialog.open()
+                                }
                             }
                         }
 
@@ -1351,6 +1438,9 @@ ApplicationWindow {
                     restrictionWarning.open()
                 }
                 function onAudioSelectionRequested() { audioChoiceDialog.open() }
+                function onPlaylistArrangeChanged() {
+                    playlistArrangeCombo.currentIndex = bridge.playlistArrangeIndex
+                }
                 function onPlaylistChanged() {
                     playlistNameField.text = bridge.currentPlaylistName
                     descriptionField.text = bridge.currentPlaylistDescription

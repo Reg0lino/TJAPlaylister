@@ -26,6 +26,7 @@ from PySide6.QtGui import QDesktopServices
 from tja_playlister_catalog import CatalogScanner, DEFAULT_SONGS_ROOT
 from tja_playlister_logic import (
     CATEGORY_OPTIONS, OTHER_CATEGORY, catalog_sort_key, move_list_item, normalize_search_query,
+    sort_playlist_entries,
 )
 from tja_playlister_audio import resolve_chart_audio
 from tja_playlister_integrity import (
@@ -366,6 +367,7 @@ class TJAPlaylisterBridge(QObject):
     songCountChanged = Signal()
     playlistNamesChanged = Signal()
     playlistChanged = Signal()
+    playlistArrangeChanged = Signal()
     busyChanged = Signal()
     filtersChanged = Signal()
     summaryChanged = Signal()
@@ -405,6 +407,7 @@ class TJAPlaylisterBridge(QObject):
         self._summary = ""
         self._selected_count = 0
         self._dirty = False
+        self._playlist_arrange_index = 0
         self._platform_options = ["All platforms"]
         self._version_options = ["All versions"]
         self._category_options = list(CATEGORY_OPTIONS)
@@ -461,6 +464,10 @@ class TJAPlaylisterBridge(QObject):
     def currentPlaylistDescription(self) -> str:  # noqa: N802 - QML API
         return self._current_playlist_description
 
+    @Property(int, notify=playlistArrangeChanged)
+    def playlistArrangeIndex(self) -> int:  # noqa: N802 - QML API
+        return self._playlist_arrange_index
+
     @Property(bool, notify=busyChanged)
     def isBusy(self) -> bool:  # noqa: N802 - QML API
         return self._busy
@@ -501,6 +508,12 @@ class TJAPlaylisterBridge(QObject):
     def audioCandidates(self) -> list[str]:  # noqa: N802 - QML API
         return [path.name for path in self._audio_candidates]
 
+    def _set_playlist_arrange_index(self, index: int) -> None:
+        index = max(0, int(index))
+        if index != self._playlist_arrange_index:
+            self._playlist_arrange_index = index
+            self.playlistArrangeChanged.emit()
+
     def _mark_dirty(self) -> None:
         if not self._dirty:
             self._dirty = True
@@ -526,11 +539,13 @@ class TJAPlaylisterBridge(QObject):
             self._current_playlist_name = "My Playlist"
             self._current_playlist_description = ""
             self._current_entries = []
+            self._set_playlist_arrange_index(0)
             self._sync_playlist_model()
         self.playlistNamesChanged.emit()
         self.playlistChanged.emit()
 
     def _select_playlist_data(self, index: int) -> None:
+        self._set_playlist_arrange_index(0)
         playlist = self._playlists[index]
         self._current_playlist_index = index
         self._current_folder = str(playlist.get("folder") or "")
@@ -885,6 +900,7 @@ class TJAPlaylisterBridge(QObject):
         self.selectionChanged.emit()
         if added:
             self._mark_dirty()
+            self._set_playlist_arrange_index(0)
         self._sync_playlist_model()
         if blocked:
             self._warn(
@@ -899,6 +915,7 @@ class TJAPlaylisterBridge(QObject):
         if 0 <= index < len(self._current_entries):
             del self._current_entries[index]
             self._mark_dirty()
+            self._set_playlist_arrange_index(0)
             self._sync_playlist_model()
 
     @Slot()
@@ -909,6 +926,7 @@ class TJAPlaylisterBridge(QObject):
         removed = len(self._current_entries)
         self._current_entries = []
         self._mark_dirty()
+        self._set_playlist_arrange_index(0)
         self._sync_playlist_model()
         self._set_status(f"Unloaded {removed:,} track(s). Save Playlist to write the empty list to disk.")
 
@@ -934,6 +952,49 @@ class TJAPlaylisterBridge(QObject):
             return
         move_list_item(self._current_entries, source_index, target_index)
         self._mark_dirty()
+        self._set_playlist_arrange_index(0)
+
+    @Slot()
+    def setPlaylistManualOrder(self):  # noqa: N802 - QML API
+        self._set_playlist_arrange_index(0)
+        self._set_status("Manual playlist order. Drag tracks or use the arrow buttons to adjust it.")
+
+    @Slot(str)
+    def arrangePlaylist(self, sort_key: str):  # noqa: N802 - QML API
+        sort_key = str(sort_key or "title").casefold().replace("_", " ")
+        arrange_indexes = {
+            "title": 1, "artist": 2, "modified": 3, "category": 4,
+            "genre": 5, "ese version": 6, "song folder": 7, "difficulty": 8,
+        }
+        labels = {
+            "title": "Title", "artist": "Artist / Subtitle",
+            "modified": "Last Modified", "category": "Category",
+            "genre": "Genre", "ese version": "ESE Version",
+            "song folder": "Song Folder", "difficulty": "Difficulty",
+        }
+        if sort_key not in arrange_indexes:
+            self._warn("INVALID PLAYLIST ARRANGEMENT", "Choose one of the available Arrange By options.")
+            return
+
+        arranged = sort_playlist_entries(self._current_entries, self._catalog_rows, sort_key)
+        previous_order = [
+            (row.get("hash", ""), row.get("title", ""), row.get("subtitle", ""))
+            for row in self._current_entries
+        ]
+        next_order = [
+            (row.get("hash", ""), row.get("title", ""), row.get("subtitle", ""))
+            for row in arranged
+        ]
+        self._set_playlist_arrange_index(arrange_indexes[sort_key])
+        if previous_order != next_order:
+            self._current_entries = arranged
+            self._mark_dirty()
+            self._sync_playlist_model()
+            self._set_status(
+                f"Playlist arranged by {labels[sort_key]}. Drag tracks or use the arrows to fine-tune the order; save to keep the changes."
+            )
+        else:
+            self._set_status(f"Playlist is already arranged by {labels[sort_key]}.")
 
     @Slot()
     def newPlaylist(self):  # noqa: N802 - QML API
@@ -953,6 +1014,7 @@ class TJAPlaylisterBridge(QObject):
         self._current_playlist_description = ""
         self._current_entries = []
         self._dirty = False
+        self._set_playlist_arrange_index(0)
         self.dirtyChanged.emit()
         self._sync_playlist_model()
         self.playlistChanged.emit()
