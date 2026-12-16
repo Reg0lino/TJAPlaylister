@@ -185,6 +185,37 @@ ApplicationWindow {
     }
 
     Dialog {
+        id: batchSelectionWarning
+        modal: true
+        title: "Uncheck current selections?"
+        standardButtons: Dialog.Yes | Dialog.Cancel
+        anchors.centerIn: parent
+        width: Math.min(500, window.width - 40)
+        background: Rectangle { color: "#17090b"; border.color: window.taikoRed; border.width: 2; radius: 0 }
+        contentItem: ColumnLayout {
+            spacing: 9
+            Text {
+                text: "EXISTING SELECTIONS WILL BE CLEARED"
+                color: window.coral
+                font.pixelSize: Math.round(16 * window.baseFontScale)
+                font.bold: true
+                font.letterSpacing: 1
+            }
+            Text {
+                Layout.fillWidth: true
+                text: "You currently have " + bridge.selectedCount + " song(s) checked in the catalog. Running a batch import will uncheck those selections. Continue?"
+                color: window.textMain
+                wrapMode: Text.WordWrap
+                font.pixelSize: Math.round(13 * window.baseFontScale)
+            }
+        }
+        onAccepted: {
+            if (bridge.analyzeBatchImport(batchPasteArea.text))
+                batchInputDialog.close()
+        }
+    }
+
+    Dialog {
         id: batchInputDialog
         modal: true
         title: "BATCH ADD SONGS"
@@ -195,7 +226,7 @@ ApplicationWindow {
             spacing: 10
             Text {
                 Layout.fillWidth: true
-                text: "Paste one song title per line, or load/drop a .txt file. The importer scans the entire installed Songs folder every time."
+                text: "Paste one song title per line, or load/drop a .txt file. Matches directly against your indexed song catalog."
                 color: window.textMain
                 wrapMode: Text.WordWrap
                 font.pixelSize: Math.round(13 * window.baseFontScale)
@@ -260,11 +291,13 @@ ApplicationWindow {
                 }
                 Item { Layout.fillWidth: true }
                 FlatButton {
-                    text: bridge.isBusy ? "SCANNING…" : "SCAN & MATCH"
+                    text: bridge.isBusy ? "MATCHING…" : "MATCH TITLES"
                     accent: window.taikoRed
                     enabled: !bridge.isBusy
                     onClicked: {
-                        if (bridge.analyzeBatchImport(batchPasteArea.text))
+                        if (bridge.selectedCount > 0)
+                            batchSelectionWarning.open()
+                        else if (bridge.analyzeBatchImport(batchPasteArea.text))
                             batchInputDialog.close()
                     }
                 }
@@ -301,6 +334,28 @@ ApplicationWindow {
                     clip: true
                     spacing: 2
                     model: batchReviewModel
+                    maximumFlickVelocity: 14000
+                    flickDeceleration: 18000
+                    ScrollBar.vertical: ScrollBar {
+                        width: 7
+                        policy: ScrollBar.AsNeeded
+                        background: Rectangle { color: "#020304" }
+                        contentItem: Rectangle {
+                            implicitWidth: 5
+                            color: parent.pressed ? "#7f2428" : parent.hovered ? "#3d454d" : "#22282e"
+                        }
+                    }
+                    WheelHandler {
+                        target: null
+                        acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                        onWheel: (event) => {
+                            var delta = event.pixelDelta.y !== 0 ? event.pixelDelta.y * 2.8 : event.angleDelta.y * 3.5
+                            var minimumY = batchReviewList.originY
+                            var maximumY = Math.max(minimumY, minimumY + batchReviewList.contentHeight - batchReviewList.height)
+                            batchReviewList.contentY = Math.max(minimumY, Math.min(maximumY, batchReviewList.contentY - delta))
+                            event.accepted = true
+                        }
+                    }
                     delegate: Item {
                         width: batchReviewList.width
                         height: model.kind === "header" ? 34 : model.kind === "message" ? 30 : 102
@@ -412,11 +467,18 @@ ApplicationWindow {
                                     }
                                     Text {
                                         Layout.fillWidth: true
-                                        text: model.already_added ? "ALREADY STAGED" : !model.selectable ? "NO PLAYLIST HASH" : model.match_score + "% MATCH"
-                                        color: model.already_added ? window.muted : !model.selectable ? window.coral : window.muted
+                                        text: !model.selectable ? "NO PLAYLIST HASH" : model.match_score + "% MATCH"
+                                        color: !model.selectable ? window.coral : window.muted
                                         font.pixelSize: Math.round(8 * window.baseFontScale)
                                         horizontalAlignment: Text.AlignRight
                                     }
+                                }
+                                SongActionButton {
+                                    glyph: "📂"
+                                    accent: "#8b7448"
+                                    enabled: model.identity.length > 0
+                                    ToolTip.text: "Open the folder containing this TJA chart"
+                                    onClicked: bridge.openSongFolder(model.identity)
                                 }
                             }
                         }
@@ -433,15 +495,17 @@ ApplicationWindow {
                 }
                 Item { Layout.fillWidth: true }
                 Text {
-                    text: bridge.batchSelectedCount + " SELECTED"
+                    text: bridge.batchAutoMatchCount > 0
+                          ? (bridge.batchSelectedCount + " REVIEW SELECTED  ·  " + bridge.batchAutoMatchCount + " EXACT QUEUED")
+                          : (bridge.batchSelectedCount + " SELECTED")
                     color: window.blue
                     font.pixelSize: Math.round(10 * window.baseFontScale)
                     font.bold: true
                 }
                 FlatButton {
-                    text: "ADD TO PLAYLIST  →"
+                    text: "POPULATE BROWSER  →"
                     accent: window.taikoRed
-                    onClicked: bridge.addBatchImportSelections()
+                    onClicked: bridge.applyBatchImportSelections()
                 }
             }
         }
@@ -932,9 +996,54 @@ ApplicationWindow {
                         DarkField {
                             id: searchField
                             Layout.fillWidth: true
-                            placeholderText: "⌕   Search title, artist, genre, version or folder…"
-                            onTextChanged: searchDebounce.restart()
-                            ToolTip.text: "Search activates after 3 characters. Matches title, subtitle, genre, folder and ESE version metadata."
+                            property bool suppressSearchDebounce: false
+                            placeholderText: bridge.batchFilterActive
+                                ? "⌕   Type 3+ characters to search full catalog (clears batch)…"
+                                : "⌕   Search title, artist, genre, version or folder…"
+                            rightPadding: searchResetButton.visible ? 38 : 10
+                            onTextChanged: {
+                                if (!suppressSearchDebounce)
+                                    searchDebounce.restart()
+                            }
+                            ToolTip.text: "Search activates after 3 characters (and clears any active batch view). Use × to reset search and batch results."
+
+                            Rectangle {
+                                id: searchResetButton
+                                z: 2
+                                visible: searchField.text.length > 0 || bridge.batchFilterActive
+                                anchors.right: parent.right
+                                anchors.rightMargin: 6
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: 26
+                                height: 26
+                                color: resetMouse.containsMouse ? "#251619" : "#101519"
+                                border.color: resetMouse.containsMouse ? window.taikoRed : window.line
+                                border.width: 1
+
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: "×"
+                                    color: resetMouse.containsMouse ? window.coral : window.textMain
+                                    font.pixelSize: Math.round(15 * window.baseFontScale)
+                                    font.bold: true
+                                }
+
+                                MouseArea {
+                                    id: resetMouse
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: {
+                                        searchDebounce.stop()
+                                        searchField.suppressSearchDebounce = true
+                                        searchField.text = ""
+                                        searchField.suppressSearchDebounce = false
+                                        bridge.resetSearchAndBatch()
+                                    }
+                                    ToolTip.text: "Reset search and batch filter (keeps checked songs)"
+                                    ToolTip.visible: containsMouse
+                                }
+                            }
                         }
 
                         RowLayout {
@@ -981,7 +1090,15 @@ ApplicationWindow {
 
                         RowLayout {
                             Layout.fillWidth: true
-                            Text { text: "BROWSE ALL INSTALLED TJA FILES"; color: window.blue; font.pixelSize: Math.round(9 * window.baseFontScale); font.bold: true; font.letterSpacing: 1 }
+                            Text {
+                                text: bridge.batchFilterActive
+                                      ? ("BATCH RESULTS · " + bridge.visibleCount + " OF " + bridge.batchMatchTotalCount + " SHOWN")
+                                      : "BROWSE ALL INSTALLED TJA FILES"
+                                color: bridge.batchFilterActive ? window.coral : window.blue
+                                font.pixelSize: Math.round(9 * window.baseFontScale)
+                                font.bold: true
+                                font.letterSpacing: 1
+                            }
                             Item { Layout.fillWidth: true }
                             Text { text: "CHECK TO ADD  ·  ▶ PLAYS AUDIO"; color: window.muted; font.pixelSize: Math.round(9 * window.baseFontScale) }
                         }
@@ -1731,6 +1848,14 @@ ApplicationWindow {
                         songList.positionViewAtBeginning()
                         songList.contentY = songList.originY
                     })
+                }
+                function onSearchResetRequested() {
+                    searchDebounce.stop()
+                    if (searchField.text !== "") {
+                        searchField.suppressSearchDebounce = true
+                        searchField.text = ""
+                        searchField.suppressSearchDebounce = false
+                    }
                 }
             }
 
