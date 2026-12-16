@@ -42,6 +42,7 @@ def main() -> int:
     engine.rootContext().setContextProperty("bridge", bridge)
     engine.rootContext().setContextProperty("songsModel", bridge.songs_proxy)
     engine.rootContext().setContextProperty("playlistSongsModel", bridge.playlist_model)
+    engine.rootContext().setContextProperty("batchReviewModel", bridge.batch_review_model)
     _KEEPALIVE.extend((bridge, engine))
     qml_path = project_root / "qml" / "Main.qml"
     engine.load(QUrl.fromLocalFile(str(qml_path)))

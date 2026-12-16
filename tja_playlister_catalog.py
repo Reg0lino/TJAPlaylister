@@ -175,6 +175,11 @@ class CatalogScanner:
                         "categories": [classify_tja_category(path, self.songs_root)],
                         "wave": str(metadata.get("wave") or ""),
                         "comment": str(metadata.get("comment_field") or ""),
+                        "tja_title": str(metadata.get("title") or path.stem),
+                        "tja_titles": [str(metadata.get("title") or path.stem)],
+                        "file_stems": [path.stem],
+                        "file_names": [path.name],
+                        "comments": [value for value in [str(metadata.get("comment_field") or ""), *[str(item) for item in metadata.get("inline_comments", [])]] if value],
                         "artist_candidate": str(metadata.get("artist_candidate") or subtitle),
                         "levels": str(db_record.get("levels") or ""),
                         "path": str(path),
@@ -197,6 +202,13 @@ class CatalogScanner:
                     catalog_by_identity[identity] = row
                 else:
                     row["paths"].append(str(path))
+                    for field, alias in (("tja_titles", str(metadata.get("title") or path.stem)),
+                                         ("file_stems", path.stem), ("file_names", path.name)):
+                        if alias and alias not in row[field]:
+                            row[field].append(alias)
+                    for comment_alias in [str(metadata.get("comment_field") or ""), *[str(item) for item in metadata.get("inline_comments", [])]]:
+                        if comment_alias and comment_alias not in row["comments"]:
+                            row["comments"].append(comment_alias)
                     if relative_song_folder not in row["song_folders"]:
                         row["song_folders"].append(relative_song_folder)
                         row["song_folders"].sort(key=str.casefold)

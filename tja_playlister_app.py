@@ -24,6 +24,7 @@ from PySide6.QtCore import (
 from PySide6.QtGui import QDesktopServices
 
 from tja_playlister_catalog import CatalogScanner, DEFAULT_SONGS_ROOT
+from tja_playlister_batch import match_batch_titles, parse_batch_titles
 from tja_playlister_logic import (
     CATEGORY_OPTIONS, OTHER_CATEGORY, catalog_sort_key, move_list_item, normalize_search_query,
     sort_playlist_entries,
@@ -32,6 +33,7 @@ from tja_playlister_audio import resolve_chart_audio
 from tja_playlister_integrity import (
     load_playlists_from_songs,
     path_key,
+    read_text_file,
     validate_playlist_name,
     write_playlist_for_songs,
 )
@@ -239,6 +241,64 @@ class PlaylistSongModel(QAbstractListModel):
         return True
 
 
+
+class BatchReviewModel(QAbstractListModel):
+    """Flat review list: query headers, candidate checkboxes and no-match notes."""
+    _FIELDS = (
+        "kind", "query", "status", "message", "title", "tja_title", "subtitle", "folder",
+        "file_details", "comment", "category", "genre", "match_label", "match_score",
+        "selected", "selectable", "already_added", "hash", "identity", "duplicate_count",
+    )
+    _ROLE_IDS = dict(zip(_FIELDS, range(int(Qt.ItemDataRole.UserRole) + 1, int(Qt.ItemDataRole.UserRole) + len(_FIELDS) + 1)))
+
+    def __init__(self, parent: QObject | None = None):
+        super().__init__(parent)
+        self.rows: list[dict[str, Any]] = []
+        self._role_names = {role: name.encode("utf-8") for name, role in self._ROLE_IDS.items()}
+
+    def roleNames(self):  # noqa: N802 - Qt API
+        return self._role_names
+
+    def rowCount(self, parent=QModelIndex()):  # noqa: N802 - Qt API
+        return 0 if parent.isValid() else len(self.rows)
+
+    def data(self, index: QModelIndex, role: int = int(Qt.ItemDataRole.DisplayRole)):
+        if not index.isValid() or not (0 <= index.row() < len(self.rows)):
+            return None
+        field = next((name for name, role_id in self._ROLE_IDS.items() if role_id == int(role)), None)
+        return self.rows[index.row()].get(field) if field else None
+
+    def setRows(self, rows: list[dict]):  # noqa: N802 - Qt API
+        defaults = {
+            "kind": "", "query": "", "status": "", "message": "", "title": "",
+            "tja_title": "", "subtitle": "", "folder": "", "file_details": "", "comment": "",
+            "category": "", "genre": "", "match_label": "", "match_score": 0,
+            "selected": False, "selectable": False, "already_added": False,
+            "hash": "", "identity": "", "duplicate_count": 1,
+        }
+        self.beginResetModel()
+        self.rows = [{**defaults, **row} for row in rows]
+        self.endResetModel()
+
+    @property
+    def selected_count(self) -> int:
+        return sum(bool(row.get("selected")) for row in self.rows if row.get("kind") == "candidate")
+
+    def set_selected(self, row_index: int, selected: bool) -> bool:
+        if not (0 <= int(row_index) < len(self.rows)):
+            return False
+        row = self.rows[int(row_index)]
+        if row.get("kind") != "candidate" or not row.get("selectable"):
+            return False
+        selected = bool(selected)
+        if bool(row.get("selected")) == selected:
+            return False
+        row["selected"] = selected
+        index = self.index(int(row_index), 0)
+        self.dataChanged.emit(index, index, [self._ROLE_IDS["selected"]])
+        return True
+
+
 class SongFilterProxy(QSortFilterProxyModel):
     def __init__(self, parent: QObject | None = None):
         super().__init__(parent)
@@ -360,6 +420,28 @@ class ScanWorker(QObject):
             self.failed.emit(str(exc))
 
 
+
+class BatchImportScanWorker(QObject):
+    # Refresh the complete Songs catalog and match away from the UI thread.
+    finished = Signal(dict, list)
+    failed = Signal(str)
+
+    def __init__(self, songs_root: Path, cache_db: Path, text: str):
+        super().__init__()
+        self.songs_root = songs_root
+        self.cache_db = cache_db
+        self.text = text
+
+    @Slot()
+    def run(self):
+        try:
+            result = CatalogScanner(self.songs_root, self.cache_db).scan()
+            groups = match_batch_titles(self.text, result.get("songs", []), limit=3)
+            self.finished.emit(result, groups)
+        except Exception as exc:
+            self.failed.emit(str(exc))
+
+
 class TJAPlaylisterBridge(QObject):
     statusChanged = Signal()
     warningRequested = Signal(str, str)
@@ -378,6 +460,10 @@ class TJAPlaylisterBridge(QObject):
     audioCandidatesChanged = Signal()
     audioSelectionRequested = Signal()
     catalogViewReset = Signal()
+    batchInputLoaded = Signal(str)
+    batchImportReady = Signal()
+    batchImportCompleted = Signal()
+    batchReviewChanged = Signal()
 
     def __init__(self, data_location: Path):
         super().__init__()
@@ -393,6 +479,7 @@ class TJAPlaylisterBridge(QObject):
         self.songs_proxy = SongFilterProxy(self)
         self.songs_proxy.setSourceModel(self.songs_source)
         self.playlist_model = PlaylistSongModel(self)
+        self.batch_review_model = BatchReviewModel(self)
         self._catalog_rows: list[dict] = []
         self._playlist_rows: list[dict] = []
         self._playlists: list[dict] = []
@@ -408,11 +495,13 @@ class TJAPlaylisterBridge(QObject):
         self._selected_count = 0
         self._dirty = False
         self._playlist_arrange_index = 0
+        self._batch_import_text = ""
+        self._batch_import_summary = ""
         self._platform_options = ["All platforms"]
         self._version_options = ["All versions"]
         self._category_options = list(CATEGORY_OPTIONS)
         self._scan_thread: QThread | None = None
-        self._scan_worker: ScanWorker | None = None
+        self._scan_worker: QObject | None = None
         self._load_saved_playlists()
 
     def _load_settings(self) -> None:
@@ -507,6 +596,14 @@ class TJAPlaylisterBridge(QObject):
     @Property("QStringList", notify=audioCandidatesChanged)
     def audioCandidates(self) -> list[str]:  # noqa: N802 - QML API
         return [path.name for path in self._audio_candidates]
+
+    @Property(str, notify=batchReviewChanged)
+    def batchImportSummary(self) -> str:  # noqa: N802 - QML API
+        return self._batch_import_summary
+
+    @Property(int, notify=batchReviewChanged)
+    def batchSelectedCount(self) -> int:  # noqa: N802 - QML API
+        return self.batch_review_model.selected_count
 
     def _set_playlist_arrange_index(self, index: int) -> None:
         index = max(0, int(index))
@@ -867,6 +964,176 @@ class TJAPlaylisterBridge(QObject):
             self._set_status(f"Opened {target.name}")
         else:
             self._warn("WINDOWS COULD NOT OPEN THIS FILE", f"Windows couldn't open {target.name} with its default application. Check that a default app is assigned to this file type.")
+
+
+    @Slot(str)
+    def loadBatchImportFile(self, file_path: str):  # noqa: N802 - QML API
+        target = Path(str(file_path or "")).expanduser()
+        if not target.is_file():
+            self._warn("TEXT FILE NOT FOUND", f"The selected text file could not be found:\n{target}")
+            return
+        try:
+            text, _encoding = read_text_file(target)
+        except Exception as exc:
+            self._warn("TEXT FILE COULDN'T BE READ", f"The selected list couldn't be read.\n\nDetails: {exc}")
+            return
+        self.batchInputLoaded.emit(text)
+        self._set_status(f"Loaded batch song list from {target.name}")
+
+    @Slot(str, result=bool)
+    def analyzeBatchImport(self, text: str) -> bool:  # noqa: N802 - QML API
+        if self._busy:
+            self._warn("LIBRARY SCAN ALREADY RUNNING", "Wait for the current library scan to finish before starting a batch import.")
+            return False
+        queries = parse_batch_titles(text)
+        if not queries:
+            self._warn("NO SONG TITLES FOUND", "Paste one song title per line, or load a plain-text .txt file, before choosing SCAN & MATCH.")
+            return False
+        if not self._songs_root.is_dir():
+            self._warn("SONGS FOLDER NOT FOUND", f"The configured Songs folder does not exist: {self._songs_root}. Choose the correct YataiDON Songs folder.")
+            return False
+
+        self._batch_import_text = str(text or "")
+        self._busy = True
+        self.busyChanged.emit()
+        self._set_status(f"Scanning the full Songs folder for {len(queries):,} requested song titles…")
+        thread = QThread(self)
+        worker = BatchImportScanWorker(self._songs_root, self.cache_path, self._batch_import_text)
+        worker.moveToThread(thread)
+        thread.started.connect(worker.run)
+        worker.finished.connect(self._on_batch_import_scan_finished)
+        worker.failed.connect(self._on_scan_failed)
+        worker.finished.connect(thread.quit)
+        worker.failed.connect(thread.quit)
+        worker.finished.connect(worker.deleteLater)
+        worker.failed.connect(worker.deleteLater)
+        thread.finished.connect(thread.deleteLater)
+        thread.finished.connect(self._on_thread_finished)
+        self._scan_thread = thread
+        self._scan_worker = worker
+        thread.start()
+        return True
+
+    @Slot(dict, list)
+    def _on_batch_import_scan_finished(self, result: dict, groups: list) -> None:
+        # Reuse the fresh full-scan result for the visible catalog as well as matching.
+        self._on_scan_finished(result)
+        already_in_playlist = {
+            (str(entry.get("hash") or ""), str(entry.get("title") or ""), str(entry.get("subtitle") or ""))
+            for entry in self._current_entries
+        }
+        review_rows: list[dict[str, Any]] = []
+        exact_auto = 0
+        review_count = 0
+        not_found_count = 0
+        for group in groups:
+            status = group["status"]
+            candidates = group["candidates"]
+            if status == "auto":
+                exact_auto += 1
+                heading = "EXACT MATCH"
+            elif status == "review":
+                review_count += 1
+                heading = f"REVIEW · {len(candidates)} POSSIBLE MATCHES"
+            else:
+                not_found_count += 1
+                heading = "NOT FOUND"
+            review_rows.append({
+                "kind": "header",
+                "query": f"Line {group['line_number']}: {group['query']}",
+                "status": heading,
+            })
+            if not candidates:
+                review_rows.append({
+                    "kind": "message",
+                    "message": "No close matches found in the installed Songs library.",
+                })
+                continue
+            for candidate in candidates:
+                identity = (
+                    str(candidate.get("hash") or ""),
+                    str(candidate.get("title") or ""),
+                    str(candidate.get("subtitle") or ""),
+                )
+                already_added = identity in already_in_playlist
+                selectable = bool(candidate.get("playlistable") and candidate.get("hash") and not already_added)
+                selected = bool(candidate.get("selected") and selectable)
+                folders = candidate.get("song_folders") or [candidate.get("song_folder") or "Unknown folder"]
+                files = candidate.get("file_names") or candidate.get("file_stems") or []
+                comments = candidate.get("comments") or ([candidate.get("comment")] if candidate.get("comment") else [])
+                review_rows.append({
+                    "kind": "candidate",
+                    "query": group["query"],
+                    "status": status,
+                    "title": candidate.get("title") or "(untitled)",
+                    "tja_title": " · ".join(str(value) for value in candidate.get("tja_titles", []) if value),
+                    "subtitle": candidate.get("subtitle") or "",
+                    "folder": " · ".join(str(value) for value in folders if value),
+                    "file_details": " · ".join(str(value) for value in files if value),
+                    "comment": " · ".join(str(value) for value in comments if value),
+                    "category": " · ".join(str(value) for value in candidate.get("categories", []) if value),
+                    "genre": candidate.get("genre") or "",
+                    "match_label": candidate.get("match_label") or "Possible match",
+                    "match_score": int(candidate.get("match_score") or 0),
+                    "selected": selected,
+                    "selectable": selectable,
+                    "already_added": already_added,
+                    "hash": candidate.get("hash") or "",
+                    "identity": candidate.get("identity") or "",
+                    "duplicate_count": int(candidate.get("duplicate_count") or 1),
+                    "title_entry": candidate.get("title") or "",
+                    "subtitle_entry": candidate.get("subtitle") or "",
+                })
+        self.batch_review_model.setRows(review_rows)
+        self._batch_import_summary = (
+            f"{len(groups):,} input titles · {exact_auto:,} unique exact matches · "
+            f"{review_count:,} need review · {not_found_count:,} not found. "
+            "Unique exact matches are preselected when playlistable; fuzzy matches and alternate versions start unchecked."
+        )
+        self.batchReviewChanged.emit()
+        self._set_status(f"Batch scan complete. Review matches for {len(groups):,} input title(s).")
+        self.batchImportReady.emit()
+
+    @Slot(int, bool)
+    def setBatchCandidateSelected(self, row_index: int, selected: bool):  # noqa: N802 - QML API
+        if self.batch_review_model.set_selected(row_index, selected):
+            self.batchReviewChanged.emit()
+
+    @Slot()
+    def addBatchImportSelections(self):  # noqa: N802 - QML API
+        chosen = [row for row in self.batch_review_model.rows
+                  if row.get("kind") == "candidate" and row.get("selected")]
+        if not chosen:
+            self._warn("NO MATCHES SELECTED", "Select the exact matches you want, then choose ADD TO PLAYLIST.")
+            return
+        existing = {
+            (str(entry.get("hash") or ""), str(entry.get("title") or ""), str(entry.get("subtitle") or ""))
+            for entry in self._current_entries
+        }
+        added = 0
+        skipped = 0
+        for candidate in chosen:
+            entry = {
+                "hash": str(candidate.get("hash") or ""),
+                "title": str(candidate.get("title_entry") or ""),
+                "subtitle": str(candidate.get("subtitle_entry") or ""),
+            }
+            identity = (entry["hash"], entry["title"], entry["subtitle"])
+            if not entry["hash"] or identity in existing:
+                skipped += 1
+                continue
+            existing.add(identity)
+            self._current_entries.append(entry)
+            added += 1
+        if added:
+            self._mark_dirty()
+            self._set_playlist_arrange_index(0)
+            self._sync_playlist_model()
+        self._set_status(
+            f"Batch import added {added:,} song(s) in input order; "
+            f"{skipped:,} duplicate/already-staged selection(s) skipped. Save Playlist to keep the changes."
+        )
+        self.batchImportCompleted.emit()
 
     @Slot()
     def addSelectedSongs(self):  # noqa: N802 - QML API

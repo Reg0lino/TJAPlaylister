@@ -175,6 +175,278 @@ ApplicationWindow {
         }
     }
 
+
+    FileDialog {
+        id: batchTextFileDialog
+        title: "Open a plain-text song list"
+        fileMode: FileDialog.OpenFile
+        nameFilters: ["Text files (*.txt)", "All files (*)"]
+        onAccepted: bridge.loadBatchImportFile(selectedFile.toLocalFile())
+    }
+
+    Dialog {
+        id: batchInputDialog
+        modal: true
+        title: "BATCH ADD SONGS"
+        anchors.centerIn: parent
+        width: Math.min(820, window.width - 48)
+        height: Math.min(680, window.height - 48)
+        contentItem: ColumnLayout {
+            spacing: 10
+            Text {
+                Layout.fillWidth: true
+                text: "Paste one song title per line, or load/drop a .txt file. The importer scans the entire installed Songs folder every time."
+                color: window.textMain
+                wrapMode: Text.WordWrap
+                font.pixelSize: Math.round(13 * window.baseFontScale)
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                FlatButton {
+                    text: "OPEN .TXT"
+                    accent: window.blue
+                    onClicked: batchTextFileDialog.open()
+                }
+                Text {
+                    Layout.fillWidth: true
+                    text: "Blank lines and simple bullets/numbers are ignored."
+                    color: window.muted
+                    font.pixelSize: Math.round(10 * window.baseFontScale)
+                }
+            }
+            Rectangle {
+                id: batchDropSurface
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                color: "#060809"
+                border.color: window.blue
+                border.width: 1
+                ScrollView {
+                    id: batchInputScroll
+                    anchors.fill: parent
+                    anchors.margins: 8
+                    clip: true
+                    TextArea {
+                        id: batchPasteArea
+                        width: batchInputScroll.availableWidth
+                        color: window.textMain
+                        selectedTextColor: "#050607"
+                        selectionColor: window.blue
+                        placeholderText: "Paste song titles here — one title per line…"
+                        font.pixelSize: Math.round(12 * window.baseFontScale)
+                        wrapMode: TextEdit.Wrap
+                        selectByMouse: true
+                        background: Rectangle { color: "transparent" }
+                    }
+                }
+                DropArea {
+                    anchors.fill: parent
+                    keys: ["text/uri-list"]
+                    onDropped: function(drop) {
+                        if (drop.hasUrls && drop.urls.length > 0) {
+                            bridge.loadBatchImportFile(drop.urls[0].toLocalFile())
+                            drop.acceptProposedAction()
+                        }
+                    }
+                }
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                FlatButton {
+                    text: "CANCEL"
+                    accent: window.line
+                    quiet: true
+                    onClicked: batchInputDialog.close()
+                }
+                Item { Layout.fillWidth: true }
+                FlatButton {
+                    text: bridge.isBusy ? "SCANNING…" : "SCAN & MATCH"
+                    accent: window.taikoRed
+                    enabled: !bridge.isBusy
+                    onClicked: {
+                        if (bridge.analyzeBatchImport(batchPasteArea.text))
+                            batchInputDialog.close()
+                    }
+                }
+            }
+        }
+    }
+
+    Dialog {
+        id: batchReviewDialog
+        modal: true
+        title: "REVIEW BATCH MATCHES"
+        anchors.centerIn: parent
+        width: Math.min(900, window.width - 44)
+        height: Math.min(760, window.height - 44)
+        contentItem: ColumnLayout {
+            spacing: 8
+            Text {
+                Layout.fillWidth: true
+                text: bridge.batchImportSummary
+                color: window.textMain
+                wrapMode: Text.WordWrap
+                font.pixelSize: Math.round(12 * window.baseFontScale)
+            }
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                color: "#060809"
+                border.color: window.line
+                border.width: 1
+                ListView {
+                    id: batchReviewList
+                    anchors.fill: parent
+                    anchors.margins: 5
+                    clip: true
+                    spacing: 2
+                    model: batchReviewModel
+                    delegate: Item {
+                        width: batchReviewList.width
+                        height: model.kind === "header" ? 34 : model.kind === "message" ? 30 : 102
+                        Rectangle {
+                            anchors.fill: parent
+                            visible: model.kind === "header"
+                            color: "#14202a"
+                            border.color: window.line
+                            border.width: 1
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.leftMargin: 9
+                                anchors.rightMargin: 9
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: model.query
+                                    color: window.textMain
+                                    font.pixelSize: Math.round(11 * window.baseFontScale)
+                                    font.bold: true
+                                    elide: Text.ElideRight
+                                }
+                                Text {
+                                    text: model.status
+                                    color: model.status.indexOf("EXACT") === 0 ? window.blue :
+                                           model.status.indexOf("NOT FOUND") === 0 ? window.coral : "#E5BC71"
+                                    font.pixelSize: Math.round(9 * window.baseFontScale)
+                                    font.bold: true
+                                }
+                            }
+                        }
+                        Text {
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            anchors.leftMargin: 12
+                            visible: model.kind === "message"
+                            text: model.message
+                            color: window.muted
+                            font.pixelSize: Math.round(10 * window.baseFontScale)
+                        }
+                        Rectangle {
+                            anchors.fill: parent
+                            visible: model.kind === "candidate"
+                            color: index % 2 ? "#090d10" : "#080a0c"
+                            border.color: model.selected ? window.blue : "#20272d"
+                            border.width: model.selected ? 1 : 0
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.margins: 7
+                                spacing: 8
+                                CheckBox {
+                                    Layout.preferredWidth: 34
+                                    checked: model.selected
+                                    enabled: model.selectable
+                                    onToggled: bridge.setBatchCandidateSelected(index, checked)
+                                }
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 2
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: model.title + (model.duplicate_count > 1 ? "  ·  " + model.duplicate_count + " identical copies" : "")
+                                        color: window.textMain
+                                        font.pixelSize: Math.round(12 * window.baseFontScale)
+                                        font.bold: true
+                                        elide: Text.ElideRight
+                                    }
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: model.tja_title.length ? "TJA TITLE  " + model.tja_title : ""
+                                        color: "#b9c7ce"
+                                        font.pixelSize: Math.round(9 * window.baseFontScale)
+                                        elide: Text.ElideRight
+                                    }
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: model.subtitle.length ? model.subtitle : "(no subtitle)"
+                                        color: window.muted
+                                        font.pixelSize: Math.round(10 * window.baseFontScale)
+                                        elide: Text.ElideRight
+                                    }
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: "FOLDER  " + model.folder + "    FILE  " + model.file_details
+                                        color: "#9ca7ad"
+                                        font.pixelSize: Math.round(9 * window.baseFontScale)
+                                        elide: Text.ElideMiddle
+                                    }
+                                    Text {
+                                        Layout.fillWidth: true
+                                        visible: model.comment.length > 0 || model.category.length > 0 || model.genre.length > 0
+                                        text: [model.comment, model.category, model.genre].filter(function(value) { return value.length > 0 }).join("  ·  ")
+                                        color: "#7f929c"
+                                        font.pixelSize: Math.round(9 * window.baseFontScale)
+                                        elide: Text.ElideRight
+                                    }
+                                }
+                                ColumnLayout {
+                                    Layout.preferredWidth: 116
+                                    spacing: 3
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: model.match_label
+                                        color: model.match_label.indexOf("Exact") === 0 ? window.blue : "#E5BC71"
+                                        font.pixelSize: Math.round(9 * window.baseFontScale)
+                                        font.bold: true
+                                        wrapMode: Text.WordWrap
+                                        horizontalAlignment: Text.AlignRight
+                                    }
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: model.already_added ? "ALREADY STAGED" : !model.selectable ? "NO PLAYLIST HASH" : model.match_score + "% MATCH"
+                                        color: model.already_added ? window.muted : !model.selectable ? window.coral : window.muted
+                                        font.pixelSize: Math.round(8 * window.baseFontScale)
+                                        horizontalAlignment: Text.AlignRight
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                FlatButton {
+                    text: "BACK"
+                    accent: window.line
+                    quiet: true
+                    onClicked: batchReviewDialog.close()
+                }
+                Item { Layout.fillWidth: true }
+                Text {
+                    text: bridge.batchSelectedCount + " SELECTED"
+                    color: window.blue
+                    font.pixelSize: Math.round(10 * window.baseFontScale)
+                    font.bold: true
+                }
+                FlatButton {
+                    text: "ADD TO PLAYLIST  →"
+                    accent: window.taikoRed
+                    onClicked: bridge.addBatchImportSelections()
+                }
+            }
+        }
+    }
+
     Shortcut { sequence: "Ctrl+="; onActivated: bridge.setUiZoom(bridge.uiZoom + 0.1) }
     Shortcut { sequence: "Ctrl+-"; onActivated: bridge.setUiZoom(bridge.uiZoom - 0.1) }
     Shortcut { sequence: "Ctrl+0"; onActivated: bridge.setUiZoom(1.0) }
@@ -1011,6 +1283,12 @@ ApplicationWindow {
                                 onClicked: bridge.clearSongSelection()
                             }
                             FlatButton {
+                                text: "BATCH ADD"
+                                accent: window.blue
+                                ToolTip.text: "Paste a plain-text title list or load/drop a .txt file, then review matches."
+                                onClicked: batchInputDialog.open()
+                            }
+                            FlatButton {
                                 text: "ADD SELECTED  →"
                                 accent: window.taikoRed
                                 onClicked: bridge.addSelectedSongs()
@@ -1438,6 +1716,9 @@ ApplicationWindow {
                     restrictionWarning.open()
                 }
                 function onAudioSelectionRequested() { audioChoiceDialog.open() }
+                function onBatchInputLoaded(text) { batchPasteArea.text = text }
+                function onBatchImportReady() { batchReviewDialog.open() }
+                function onBatchImportCompleted() { batchReviewDialog.close() }
                 function onPlaylistArrangeChanged() {
                     playlistArrangeCombo.currentIndex = bridge.playlistArrangeIndex
                 }
@@ -1450,6 +1731,50 @@ ApplicationWindow {
                         songList.positionViewAtBeginning()
                         songList.contentY = songList.originY
                     })
+                }
+            }
+
+            // Slim red activity runner, shown only while the bridge is busy.
+            Item {
+                id: activityBounceTrack
+                Layout.fillWidth: true
+                Layout.preferredHeight: 5
+                visible: bridge.isBusy
+                clip: true
+
+                Rectangle {
+                    anchors.fill: parent
+                    color: "#000000"
+                }
+
+                Rectangle {
+                    id: activityBounceSegment
+                    width: Math.min(120, Math.max(42, activityBounceTrack.width * 0.16))
+                    height: 3
+                    y: Math.round((activityBounceTrack.height - height) / 2)
+                    x: 0
+                    color: window.taikoRed
+                }
+
+                SequentialAnimation {
+                    running: bridge.isBusy
+                    loops: Animation.Infinite
+                    NumberAnimation {
+                        target: activityBounceSegment
+                        property: "x"
+                        from: 0
+                        to: Math.max(0, activityBounceTrack.width - activityBounceSegment.width)
+                        duration: 850
+                        easing.type: Easing.InOutSine
+                    }
+                    NumberAnimation {
+                        target: activityBounceSegment
+                        property: "x"
+                        from: Math.max(0, activityBounceTrack.width - activityBounceSegment.width)
+                        to: 0
+                        duration: 850
+                        easing.type: Easing.InOutSine
+                    }
                 }
             }
 

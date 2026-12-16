@@ -268,6 +268,21 @@ class TestCatalogScanner(unittest.TestCase):
         self.assertEqual(result["category_counts"]["Anime"], 1)
         self.assertEqual(result["category_counts"]["Other"], 0)
 
+    def test_catalog_retains_tja_title_filename_and_comment_aliases_for_batch_import(self):
+        chart = self.songs_root / "Custom Pack" / "Filename Alias.tja"
+        chart.parent.mkdir(parents=True, exist_ok=True)
+        chart.write_text(
+            "TITLE:Header Song\nCOMMENT:Mapper Credit\n// Inline Chart Note\n#START\n1000,\n#END\n",
+            encoding="utf-8",
+        )
+        result = CatalogScanner(self.songs_root, self.cache_db).scan()
+        row = result["songs"][0]
+        self.assertEqual(row["tja_titles"], ["Header Song"])
+        self.assertEqual(row["file_stems"], ["Filename Alias"])
+        self.assertIn("Filename Alias.tja", row["file_names"])
+        self.assertIn("Mapper Credit", row["comments"])
+        self.assertIn("Inline Chart Note", row["comments"])
+
     def test_default_database_lookup_uses_yataidon_install_parent(self):
         self.songs_root.mkdir(exist_ok=True)
         db = self.base / "scores.db"
