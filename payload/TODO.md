@@ -1,0 +1,33 @@
+# TODO
+
+This file tracks planned work that is intentionally not part of the current implementation.
+
+## CHART DNA: expand analysis and Pattern Finder parameters
+
+The current Pattern Finder indexes triple and quad note signatures. The next major CHART DNA phase should expand the analysis vocabulary and the ways users can query it.
+
+- Add configurable note-sequence lengths beyond triples and quads, including pairs, five-note and six-note sequences, and longer windows where useful.
+- Consider additional pattern families: repeated-note runs, alternating Don/Ka sequences, big-note placement, mixed-note ratios, rolls/balloons, and other mechanically meaningful combinations.
+- Add query dimensions for density ranges, local density peaks, BPM/tempo context, scroll-speed changes, Go-Go periods, measure position, and branch-specific behavior.
+- Preserve exact occurrence locations and chart/course/branch provenance so every match remains explainable and actionable.
+- Keep Pattern Finder filters distinct from Tag Finder classification rules while allowing both to consume the same cached chart metrics.
+- Prefer deriving new views from existing cached metrics where possible. When stored chart payloads must change, update the analyzer/schema version deliberately and let the cache invalidate and rebuild records safely.
+- Add focused tests and representative TJA fixtures for each new parameter before exposing it in the UI.
+
+## YataiDON current-song integration
+
+Investigate a future optional integration that can identify the song currently selected or playing in YataiDON and make it available directly inside TJAPlaylister.
+
+- Research supported YataiDON extension points, hooks, IPC, local APIs, events, or other stable ways to obtain the current song and, where available, course/difficulty information.
+- Investigate whether Discord Rich Presence exposes useful YataiDON activity metadata (for example, title or track identifiers) and whether it can be read reliably as an optional signal.
+- Prefer a supported direct YataiDON integration when available; treat Discord Rich Presence as a possible complementary source rather than assuming it provides authoritative chart identity.
+- Match the reported song to the local catalog, including duplicate physical chart copies and ambiguous title/artist matches.
+- Explore quick actions such as selecting the current song in the catalog, opening its Chart DNA report, or adding it to the current playlist.
+- Make the integration optional and resilient when YataiDON is closed, Discord is unavailable, Rich Presence is disabled, or the activity data is incomplete or stale.
+- Do not rely on brittle memory offsets or unsupported injection techniques.
+
+## Quality and release follow-up
+
+- Continue validating the standalone Qt Quick windows at common desktop resolutions and Windows display-scaling settings.
+- Keep the ZIP updater's explicit application-file allow-list synchronized with new Python modules and QML components.
+- Keep generated analysis data, local databases, backups, and downloaded patch bundles out of Git.
