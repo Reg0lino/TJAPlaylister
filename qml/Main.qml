@@ -1059,6 +1059,7 @@ ApplicationWindow {
                             Layout.fillWidth: true
                             spacing: 7
                             DarkCombo {
+                                id: platformFilterCombo
                                 Layout.fillWidth: true
                                 model: bridge.platformOptions
                                 currentIndex: 0
@@ -1066,6 +1067,7 @@ ApplicationWindow {
                                 ToolTip.text: "Optional ESE platform enrichment. Songs without ESE membership remain in All platforms."
                             }
                             DarkCombo {
+                                id: versionFilterCombo
                                 Layout.fillWidth: true
                                 model: bridge.versionOptions
                                 currentIndex: 0
@@ -1073,6 +1075,7 @@ ApplicationWindow {
                                 ToolTip.text: "Filter by an ESE arcade or console version."
                             }
                             DarkCombo {
+                                id: categoryFilterCombo
                                 Layout.fillWidth: true
                                 model: bridge.categoryOptions
                                 currentIndex: 0
@@ -1110,6 +1113,21 @@ ApplicationWindow {
                             }
                             Item { Layout.fillWidth: true }
                             Text { text: "CHECK TO ADD  ·  ▶ PLAYS AUDIO"; color: window.muted; font.pixelSize: Math.round(9 * window.baseFontScale) }
+                            FlatButton {
+                                text: bridge.showSelected ? "SHOW ALL" : "SHOW SELECTED"
+                                accent: bridge.showSelected ? window.blue : window.line
+                                quiet: !bridge.showSelected
+                                enabled: bridge.selectedCount > 0 || bridge.showSelected
+                                ToolTip.text: "Temporarily show every checked song, regardless of the active filters"
+                                onClicked: bridge.toggleShowSelected()
+                            }
+                            FlatButton {
+                                text: "RESET"
+                                accent: window.line
+                                quiet: true
+                                ToolTip.text: "Clear search, batch, platform, version and category filters; keep checked songs"
+                                onClicked: bridge.resetCatalogFilters()
+                            }
                         }
 
                         Rectangle {
@@ -1865,6 +1883,11 @@ ApplicationWindow {
                         searchField.text = ""
                         searchField.suppressSearchDebounce = false
                     }
+                }
+                function onFilterControlsReset() {
+                    platformFilterCombo.currentIndex = 0
+                    versionFilterCombo.currentIndex = 0
+                    categoryFilterCombo.currentIndex = 0
                 }
             }
 

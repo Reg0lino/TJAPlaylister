@@ -309,6 +309,7 @@ class SongFilterProxy(QSortFilterProxyModel):
         self.sort_key = "title"
         self.batch_active = False
         self.batch_identities: set[str] = set()
+        self.show_selected = False
         self.setDynamicSortFilter(True)
         self.sort(0, Qt.SortOrder.AscendingOrder)
 
@@ -322,6 +323,14 @@ class SongFilterProxy(QSortFilterProxyModel):
             return False
         self.batch_active = False
         self.batch_identities = set()
+        self.invalidateFilter()
+        return True
+
+    def set_show_selected(self, enabled: bool) -> bool:
+        enabled = bool(enabled)
+        if enabled == self.show_selected:
+            return False
+        self.show_selected = enabled
         self.invalidateFilter()
         return True
 
@@ -380,6 +389,10 @@ class SongFilterProxy(QSortFilterProxyModel):
         if model is None or source_row >= len(model.rows):
             return False
         row = model.rows[source_row]
+        # Show-selected is a temporary view: it overrides all filters but
+        # leaves the stored selection and the underlying filter values intact.
+        if self.show_selected:
+            return bool(row.get("selected"))
         if self.batch_active and str(row.get("identity") or "") not in self.batch_identities:
             return False
         if self.platform != "All platforms" and self.platform not in row.get("ese_platforms", []):
@@ -480,6 +493,7 @@ class TJAPlaylisterBridge(QObject):
     batchReviewChanged = Signal()
     batchFilterChanged = Signal()
     searchResetRequested = Signal()
+    filterControlsReset = Signal()
 
     def __init__(self, data_location: Path):
         super().__init__()
@@ -636,6 +650,10 @@ class TJAPlaylisterBridge(QObject):
     def batchFilterActive(self) -> bool:  # noqa: N802 - QML API
         return self.songs_proxy.batch_active
 
+    @Property(bool, notify=filtersChanged)
+    def showSelected(self) -> bool:  # noqa: N802 - QML API
+        return self.songs_proxy.show_selected
+
     @Property(int, notify=batchFilterChanged)
     def batchMatchTotalCount(self) -> int:  # noqa: N802 - QML API
         return len(self.songs_proxy.batch_identities)
@@ -768,6 +786,8 @@ class TJAPlaylisterBridge(QObject):
     def _on_scan_finished(self, result: dict) -> None:
         self._catalog_rows = list(result.get("songs", []))
         self._selected_count = 0
+        if self.songs_proxy.set_show_selected(False):
+            self.filtersChanged.emit()
         if self.songs_proxy.clear_batch_filter():
             self.batchFilterChanged.emit()
         for row in self._catalog_rows:
@@ -846,6 +866,8 @@ class TJAPlaylisterBridge(QObject):
         self._save_settings()
         self.songsRootChanged.emit()
         self._catalog_rows = []
+        if self.songs_proxy.set_show_selected(False):
+            self.filtersChanged.emit()
         self.songs_source.setRows([])
         if self.songs_proxy.clear_batch_filter():
             self.batchFilterChanged.emit()
@@ -880,6 +902,38 @@ class TJAPlaylisterBridge(QObject):
             self.catalogViewReset.emit()
             self._set_status(
                 "Search and batch filter reset. Checked songs were kept.")
+
+    @Slot()
+    def toggleShowSelected(self):  # noqa: N802 - QML API
+        """Temporarily show checked catalog rows, overriding other filters."""
+        enabled = not self.songs_proxy.show_selected
+        self.songs_proxy.set_show_selected(enabled)
+        self.filtersChanged.emit()
+        self.visibleCountChanged.emit()
+        self.catalogViewReset.emit()
+        self._set_status(
+            "Showing only checked songs; other filters are temporarily overridden."
+            if enabled else "Showing the catalog with its current filters."
+        )
+
+    @Slot()
+    def resetCatalogFilters(self):  # noqa: N802 - QML API
+        """Clear catalog filters while preserving every checked song."""
+        cleared_batch = self.songs_proxy.clear_batch_filter()
+        self.songs_proxy.set_search("")
+        self.songs_proxy.set_platform("All platforms")
+        self.songs_proxy.set_version("All versions")
+        self.songs_proxy.set_category("All categories")
+        self.songs_proxy.set_show_selected(False)
+
+        if cleared_batch:
+            self.batchFilterChanged.emit()
+        self.filtersChanged.emit()
+        self.searchResetRequested.emit()
+        self.filterControlsReset.emit()
+        self.visibleCountChanged.emit()
+        self.catalogViewReset.emit()
+        self._set_status("Catalog filters reset. Checked songs were kept.")
 
     @Slot(str)
     def setPlatformFilter(self, value: str):  # noqa: N802 - QML API

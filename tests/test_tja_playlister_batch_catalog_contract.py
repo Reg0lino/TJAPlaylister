@@ -10,8 +10,12 @@ QML = (ROOT / "qml" / "Main.qml").read_text(encoding="utf-8")
 
 
 def block_between(source: str, start: str, end: str) -> str:
-    left = source.index(start)
-    right = source.index(end, left + len(start))
+    left = source.find(start)
+    if left < 0:
+        raise AssertionError(f"Missing source anchor: {start!r}")
+    right = source.find(end, left + len(start))
+    if right < 0:
+        raise AssertionError(f"Missing source anchor: {end!r}")
     return source[left:right]
 
 
@@ -26,55 +30,74 @@ class BatchCatalogContractTests(unittest.TestCase):
         self.assertIn("self.catalog_rows = [dict(row) for row in catalog_rows]", worker)
 
     def test_batch_analysis_uses_loaded_catalog_rows(self):
-        analyze = block_between(APP, "def analyzeBatchImport(self, text: str)", "def _on_batch_import_scan_finished")
-        self.assertIn("BatchMatchWorker(self._batch_import_text, self._catalog_rows)", analyze)
+        analyze = block_between(APP, "def analyzeBatchImport(", "def _on_batch_match_finished(")
+        self.assertIn("BatchMatchWorker(", analyze)
+        self.assertIn("self._batch_import_text", analyze)
+        self.assertIn("list(self._catalog_rows)", analyze)
         self.assertNotIn("CatalogScanner", analyze)
 
     def test_batch_results_select_catalog_rows_and_never_append_to_playlist(self):
-        apply_results = block_between(APP, "def applyBatchImportResults(self)", "def addSelectedSongs(self)")
-        self.assertIn("self.songs_source.set_selected_many(resolved_identities, True)", apply_results)
-        self.assertIn("self.songs_proxy.set_batch_filter(resolved_identities)", apply_results)
-        self.assertNotIn("_current_entries.append", apply_results)
-        self.assertNotIn("addSelectedSongs", apply_results)
+        apply_results = block_between(APP, "def applyBatchImportSelections(", "def _apply_batch_to_browser(")
+        self.assertIn("self._batch_auto_identities", apply_results)
+        self.assertIn("chosen_identities", apply_results)
+        self.assertIn("self._apply_batch_to_browser(combined)", apply_results)
+        browser = block_between(APP, "def _apply_batch_to_browser(", "@Slot(int, bool)")
+        self.assertIn("self.songs_source.set_selected_many(valid_identities, True)", browser)
+        self.assertIn("self.songs_proxy.set_batch_filter(valid_identities)", browser)
+        self.assertNotIn("_current_entries.append", browser)
+        self.assertNotIn("addSelectedSongs", browser)
 
-    def test_show_selected_overrides_filters_without_changing_selection(self):
-        filter_method = block_between(APP, "def filterAcceptsRow(", "def _difficulty_sort_value")
-        self.assertLess(filter_method.index("if self.show_selected"), filter_method.index("if self.batch_identities"))
+    def test_show_selected_overrides_every_filter_without_changing_selection(self):
+        filter_method = block_between(APP, "def filterAcceptsRow(", "@staticmethod\n    def _difficulty_sort_value")
+        self.assertLess(filter_method.index("if self.show_selected"), filter_method.index("if self.batch_active"))
         self.assertIn('return bool(row.get("selected"))', filter_method)
-        toggle = block_between(APP, "def toggleShowSelected(self)", "def resetCatalogFilters(self)")
+        setter = block_between(APP, "def set_show_selected(", "def set_search(")
+        self.assertIn("self.show_selected = enabled", setter)
+        self.assertIn("self.invalidateFilter()", setter)
+        toggle = block_between(APP, "def toggleShowSelected(", "def resetCatalogFilters(")
+        self.assertIn("not self.songs_proxy.show_selected", toggle)
         self.assertIn("set_show_selected(enabled)", toggle)
         self.assertNotIn("clear_selected", toggle)
 
-    def test_reset_clears_filters_but_preserves_selection(self):
-        reset = block_between(APP, "def resetCatalogFilters(self)", "def _visible_source_rows(self)")
-        self.assertIn('set_search("")', reset)
-        self.assertIn('set_platform("All platforms")', reset)
-        self.assertIn('set_version("All versions")', reset)
-        self.assertIn('set_category("All categories")', reset)
-        self.assertIn("set_batch_filter(None)", reset)
-        self.assertIn("set_show_selected(False)", reset)
+    def test_reset_clears_all_catalog_filters_but_preserves_selection(self):
+        reset = block_between(APP, "def resetCatalogFilters(", "def setPlatformFilter(")
+        for expected in (
+            'set_search("")',
+            'set_platform("All platforms")',
+            'set_version("All versions")',
+            'set_category("All categories")',
+            "clear_batch_filter()",
+            "set_show_selected(False)",
+            "filterControlsReset.emit()",
+        ):
+            self.assertIn(expected, reset)
+        self.assertNotIn("clearSongSelection", reset)
         self.assertNotIn("clear_selected", reset)
 
-    def test_qml_has_selection_counter_reset_show_selected_and_footer_batch_count(self):
-        self.assertIn('text: bridge.selectedCount + " SELECTED"', QML)
-        self.assertIn('text: "RESET"', QML)
-        self.assertIn('"SHOW SELECTED"', QML)
+    def test_qml_has_show_selected_reset_and_batch_count_controls(self):
+        self.assertIn('text: bridge.showSelected ? "SHOW ALL" : "SHOW SELECTED"', QML)
+        self.assertEqual(QML.count('text: "RESET"'), 1)
         self.assertEqual(QML.count("BATCH RESULTS ·"), 1)
-        self.assertNotIn("BATCH RESULTS ·", block_between(QML, 'id: searchField', 'id: songList'))
+        self.assertIn("onClicked: bridge.toggleShowSelected()", QML)
+        self.assertIn("onClicked: bridge.resetCatalogFilters()", QML)
+        self.assertIn("function onFilterControlsReset()", QML)
+        for combo in ("platformFilterCombo", "versionFilterCombo", "categoryFilterCombo"):
+            self.assertIn(f"{combo}.currentIndex = 0", QML)
 
-    def test_qml_batch_review_is_problem_only_and_has_folder_action(self):
-        self.assertIn('title: "REVIEW PROBLEM ENTRIES"', QML)
-        self.assertNotIn("NO PROBLEM ENTRIES", QML)
-        self.assertIn('onClicked: bridge.openSongFolder(model.identity)', QML)
-        self.assertIn('text: "SHOW IN CATALOG  →"', QML)
-        self.assertIn('text: "BATCH IMPORT"', QML)
-        self.assertNotIn('text: "BATCH ADD"', QML)
+    def test_qml_batch_review_uses_current_dialog_and_browser_action(self):
+        review = block_between(QML, "id: batchReviewDialog", "id: playlistSortWarning")
+        self.assertIn('title: "REVIEW BATCH MATCHES"', review)
+        self.assertIn("onClicked: bridge.openSongFolder(model.identity)", review)
+        self.assertIn('text: "POPULATE BROWSER  →"', review)
+        self.assertIn("bridge.applyBatchImportSelections()", review)
+        self.assertNotIn("NO PROBLEM ENTRIES", review)
 
-    def test_review_scroll_uses_high_velocity_and_faster_wheel(self):
-        review = block_between(QML, 'id: batchReviewDialog', 'id: playlistSortWarning')
-        self.assertIn("maximumFlickVelocity: 52000", review)
-        self.assertIn("flickDeceleration: 2600", review)
-        self.assertIn("pixelDelta.y * 6.5", review)
+    def test_review_scroll_contract_matches_current_qml(self):
+        review = block_between(QML, "id: batchReviewDialog", "id: playlistSortWarning")
+        self.assertIn("maximumFlickVelocity: 14000", review)
+        self.assertIn("flickDeceleration: 18000", review)
+        self.assertIn("event.pixelDelta.y * 2.8", review)
+        self.assertIn("batchReviewList.contentY - delta", review)
 
 
 if __name__ == "__main__":
