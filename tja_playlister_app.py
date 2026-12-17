@@ -26,6 +26,8 @@ from PySide6.QtGui import QDesktopServices
 from tja_playlister_catalog import CatalogScanner, DEFAULT_SONGS_ROOT
 from tja_playlister_chart_dna import analyze_chart_paths, iter_analyzed_chart_paths
 from tja_playlister_pattern_finder import analyze_library_patterns, resolve_pattern_scope_paths
+from tja_playlister_pattern_actions import append_pattern_match_songs, resolve_pattern_playlist_rows
+# SPRINT7_PATTERN_PLAYLIST_ACTIONS_VERSION = 1
 # SPRINT6_PATTERN_SCOPE_VERSION = 1
 from tja_playlister_batch import match_batch_titles, parse_batch_titles
 from tja_playlister_logic import (
@@ -1790,6 +1792,68 @@ class TJAPlaylisterBridge(QObject):
             )
         else:
             self._set_status(f"Added {added} song(s). Existing duplicates within this playlist were skipped.")
+
+    @Slot(str, result=bool)
+    def addPatternFinderMatches(self, source_paths_json: str) -> bool:  # noqa: N802 - QML API
+        """Append selected Pattern Finder matches to the current playlist."""
+        try:
+            source_paths = json.loads(str(source_paths_json or "[]"))
+        except (TypeError, ValueError, json.JSONDecodeError):
+            self._warn("INVALID PATTERN SELECTION", "The selected Pattern Finder paths could not be read.")
+            return False
+        if not isinstance(source_paths, list) or not source_paths:
+            self._warn("NO PATTERN MATCHES SELECTED", "Select one or more matching chart paths first.")
+            return False
+        if len(source_paths) > 10000:
+            self._warn("TOO MANY PATTERN MATCHES", "Select no more than 10,000 chart paths in one operation.")
+            return False
+
+        try:
+            resolution = resolve_pattern_playlist_rows(
+                source_paths,
+                self._catalog_rows,
+                self._songs_root,
+            )
+        except (OSError, RuntimeError, ValueError) as exc:
+            self._warn("COULD NOT RESOLVE PATTERN MATCHES", str(exc))
+            return False
+
+        songs = list(resolution.get("songs") or [])
+        if not songs:
+            missing = int(resolution.get("missing_paths") or 0)
+            rejected = int(resolution.get("rejected_paths") or 0)
+            self._warn(
+                "NO MATCHES IN CURRENT CATALOG",
+                "None of the selected Pattern Finder paths resolve to available catalog charts. "
+                f"{missing:,} missing and {rejected:,} invalid path(s) were ignored.",
+            )
+            return False
+
+        result = append_pattern_match_songs(self._current_entries, songs)
+        added = int(result["added"])
+        already_present = int(result["already_present"])
+        not_playlistable = int(result["not_playlistable"])
+        missing = int(resolution.get("missing_paths") or 0)
+        rejected = int(resolution.get("rejected_paths") or 0)
+        collapsed = int(resolution.get("duplicate_paths") or 0) + int(resolution.get("duplicate_songs") or 0)
+
+        if added:
+            self._mark_dirty()
+            self._set_playlist_arrange_index(0)
+            self._sync_playlist_model()
+
+        details = (
+            f"Added {added:,} chart(s). "
+            f"{already_present:,} were already in the playlist; "
+            f"{not_playlistable:,} lacked a usable YataiDON hash; "
+            f"{missing:,} were unavailable; {rejected:,} invalid path(s) were ignored."
+        )
+        if not_playlistable or missing or rejected:
+            self._warn("PATTERN MATCHES PARTIALLY ADDED", details)
+        else:
+            self._set_status(details + (f" {collapsed:,} overlapping/duplicate match row(s) were collapsed." if collapsed else ""))
+        return True
+
 
     @Slot(int)
     def removePlaylistSong(self, index: int):  # noqa: N802 - QML API

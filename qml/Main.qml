@@ -198,6 +198,9 @@ ApplicationWindow {
         property string selectedPatternKey: ""
         property int kindIndex: 0
         property int scopeIndex: 0
+        property var selectedMatchPaths: []
+
+        // SPRINT7_PATTERN_PLAYLIST_ACTIONS_VERSION = 1
 
         function scopeCode() {
             return ["playlist_selected", "playlist_all", "catalog_selected", "library"][scopeIndex] || "playlist_selected"
@@ -233,7 +236,7 @@ ApplicationWindow {
             }
             const rows = visiblePatterns()
             if (!rows.some(function(item) { return patternKey(item) === selectedPatternKey }))
-                selectedPatternKey = rows.length ? patternKey(rows[0]) : ""
+                setSelectedPattern(rows.length ? patternKey(rows[0]) : "")
         }
 
         function visiblePatterns() {
@@ -253,6 +256,50 @@ ApplicationWindow {
                     return rows[i]
             }
             return rows.length ? rows[0] : null
+        }
+
+        function setSelectedPattern(key) {
+            const next = String(key || "")
+            if (next !== selectedPatternKey)
+                selectedMatchPaths = []
+            selectedPatternKey = next
+        }
+
+        function isMatchSelected(sourcePath) {
+            return selectedMatchPaths.indexOf(String(sourcePath || "")) >= 0
+        }
+
+        function toggleMatch(sourcePath) {
+            const path = String(sourcePath || "")
+            if (!path)
+                return
+            const next = selectedMatchPaths.slice(0)
+            const index = next.indexOf(path)
+            if (index >= 0)
+                next.splice(index, 1)
+            else
+                next.push(path)
+            selectedMatchPaths = next
+        }
+
+        function visibleMatchPaths() {
+            const pattern = selectedPattern()
+            const charts = pattern && pattern.charts ? pattern.charts : []
+            const paths = []
+            for (let i = 0; i < charts.length; i++) {
+                const path = String(charts[i].source_path || "")
+                if (path && paths.indexOf(path) < 0)
+                    paths.push(path)
+            }
+            return paths
+        }
+
+        function selectAllVisibleMatches() {
+            selectedMatchPaths = visibleMatchPaths()
+        }
+
+        function clearMatchSelection() {
+            selectedMatchPaths = []
         }
 
         background: Rectangle { color: "#050505"; border.color: window.taikoYellow; border.width: 1; radius: 0 }
@@ -283,7 +330,10 @@ ApplicationWindow {
                     accent: window.taikoYellow
                     enabled: !bridge.patternFinderBusy && !bridge.chartAnalysisBusy && !bridge.isBusy && patternFinderDialog.scopeHasTracks()
                     ToolTip.text: "Analyze only the selected scope. Full-library analysis is an explicit choice; unchanged files reuse their cached JSON."
-                    onClicked: bridge.runPatternFinder(patternFinderDialog.scopeCode())
+                    onClicked: {
+                        patternFinderDialog.clearMatchSelection()
+                        bridge.runPatternFinder(patternFinderDialog.scopeCode())
+                    }
                 }
             }
 
@@ -303,7 +353,10 @@ ApplicationWindow {
                     ]
                     currentIndex: patternFinderDialog.scopeIndex
                     enabled: !bridge.patternFinderBusy
-                    onActivated: function(index) { patternFinderDialog.scopeIndex = index }
+                    onActivated: function(index) {
+                        patternFinderDialog.scopeIndex = index
+                        patternFinderDialog.clearMatchSelection()
+                    }
                 }
                 Text {
                     text: patternFinderDialog.scopeIndex === 3 ? "Full scan" : "Focused scan"
@@ -350,7 +403,8 @@ ApplicationWindow {
                     currentIndex: patternFinderDialog.kindIndex
                     onActivated: function(index) {
                         patternFinderDialog.kindIndex = index
-                        patternFinderDialog.selectedPatternKey = ""
+                        patternFinderDialog.clearMatchSelection()
+                        patternFinderDialog.setSelectedPattern("")
                         patternFinderDialog.refreshData()
                     }
                 }
@@ -367,7 +421,7 @@ ApplicationWindow {
                     onTextChanged: {
                         const rows = patternFinderDialog.visiblePatterns()
                         if (!rows.some(function(item) { return patternFinderDialog.patternKey(item) === patternFinderDialog.selectedPatternKey }))
-                            patternFinderDialog.selectedPatternKey = rows.length ? patternFinderDialog.patternKey(rows[0]) : ""
+                            patternFinderDialog.setSelectedPattern(rows.length ? patternFinderDialog.patternKey(rows[0]) : "")
                     }
                 }
             }
@@ -422,7 +476,7 @@ ApplicationWindow {
                                 }
                                 TapHandler {
                                     acceptedButtons: Qt.LeftButton
-                                    onTapped: patternFinderDialog.selectedPatternKey = patternFinderDialog.patternKey(modelData)
+                                    onTapped: patternFinderDialog.setSelectedPattern(patternFinderDialog.patternKey(modelData))
                                 }
                             }
                         }
@@ -469,7 +523,41 @@ ApplicationWindow {
                             wrapMode: Text.WordWrap
                         }
                         Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: window.line }
-                        Text { text: "MATCHING CHART PATHS"; color: window.taikoYellow; font.bold: true; font.pixelSize: 10 }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Text {
+                                Layout.fillWidth: true
+                                text: "MATCHING CHART PATHS · " + patternFinderDialog.visibleMatchPaths().length
+                                color: window.taikoYellow
+                                font.bold: true
+                                font.pixelSize: 10
+                            }
+                            FlatButton {
+                                text: "SELECT ALL"
+                                accent: window.blue
+                                quiet: true
+                                enabled: patternFinderDialog.visibleMatchPaths().length > 0
+                                onClicked: patternFinderDialog.selectAllVisibleMatches()
+                            }
+                            FlatButton {
+                                text: "CLEAR"
+                                accent: window.line
+                                quiet: true
+                                enabled: patternFinderDialog.selectedMatchPaths.length > 0
+                                onClicked: patternFinderDialog.clearMatchSelection()
+                            }
+                            FlatButton {
+                                text: "ADD " + patternFinderDialog.selectedMatchPaths.length + " TO PLAYLIST"
+                                accent: window.taikoYellow
+                                enabled: patternFinderDialog.selectedMatchPaths.length > 0
+                                         && !bridge.patternFinderBusy && !bridge.chartAnalysisBusy && !bridge.isBusy
+                                onClicked: {
+                                    const completed = bridge.addPatternFinderMatches(JSON.stringify(patternFinderDialog.selectedMatchPaths))
+                                    if (completed)
+                                        patternFinderDialog.clearMatchSelection()
+                                }
+                            }
+                        }
                         ListView {
                             id: patternMatchesList
                             Layout.fillWidth: true
@@ -480,8 +568,8 @@ ApplicationWindow {
                             delegate: Rectangle {
                                 width: patternMatchesList.width
                                 height: matchColumn.implicitHeight + 16
-                                        color: "#151515"
-                                        border.color: window.line
+                                        color: patternFinderDialog.isMatchSelected(modelData.source_path) ? "#211c10" : "#151515"
+                                        border.color: patternFinderDialog.isMatchSelected(modelData.source_path) ? window.taikoYellow : window.line
                                         border.width: 1
                                         ColumnLayout {
                                             id: matchColumn
@@ -530,6 +618,12 @@ ApplicationWindow {
                                                     color: window.textSecondary
                                                     font.pixelSize: 9
                                                     wrapMode: Text.WordWrap
+                                                }
+                                                FlatButton {
+                                                    text: patternFinderDialog.isMatchSelected(modelData.source_path) ? "SELECTED" : "SELECT"
+                                                    accent: window.taikoYellow
+                                                    quiet: true
+                                                    onClicked: patternFinderDialog.toggleMatch(modelData.source_path)
                                                 }
                                                 FlatButton {
                                                     text: "OPEN FOLDER"
