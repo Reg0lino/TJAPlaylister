@@ -4,7 +4,7 @@ import ast
 import unittest
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parent.parent
 APP = (ROOT / "tja_playlister_app.py").read_text(encoding="utf-8")
 QML = (ROOT / "qml" / "Main.qml").read_text(encoding="utf-8")
 

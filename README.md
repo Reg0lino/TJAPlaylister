@@ -158,26 +158,38 @@ Both tools are diagnostic utilities, not required for normal application use. Au
 
 ```text
 TJAPlaylister/
-├── main.py
-├── Launch_TJAPlaylister.bat
-├── Update-TJAPlaylister.ps1
-├── Install_TJAPlaylister_Dependencies.ps1
-├── Create_Desktop_Shortcut.ps1
-├── icon.png
-├── icon.ico
-├── tja_playlister_app.py
-├── tja_playlister_audio.py
-├── tja_playlister_catalog.py
-├── tja_playlister_integrity.py
-├── tja_playlister_logic.py
-├── tja_playlister_integrity_audit.py
-├── tja_playlister_source_audit.py
-├── requirements.txt
-├── qml/
-│   └── Main.qml
-└── test_*.py
+|-- main.py
+|-- tja_playlister_app.py
+|-- tja_playlister_audio.py
+|-- tja_playlister_batch.py
+|-- tja_playlister_catalog.py
+|-- tja_playlister_integrity.py
+|-- tja_playlister_integrity_audit.py
+|-- tja_playlister_logic.py
+|-- tja_playlister_source_audit.py
+|-- qml/
+|   `-- Main.qml
+|-- tests/
+|   |-- __init__.py
+|   `-- test_*.py
+|-- tools/
+|   `-- patches/
+|       |-- Apply_Batch_Catalog_Workflow.py
+|       `-- patch_payload/
+|-- archive/
+|   |-- backups/
+|   |   |-- python/
+|   |   `-- qml/
+|   `-- patches/
+|-- Launch_TJAPlaylister.bat
+|-- Update-TJAPlaylister.ps1
+|-- Install_TJAPlaylister_Dependencies.ps1
+|-- Create_Desktop_Shortcut.ps1
+|-- requirements.txt
+|-- README.md
+|-- icon.ico
+`-- icon.png
 ```
-
 ## Notes
 
 - Keep the app's `TJAPlaylister` playlist folder inside the same Songs directory that YataiDON uses.

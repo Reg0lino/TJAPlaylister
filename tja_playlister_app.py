@@ -445,7 +445,7 @@ class BatchMatchWorker(QObject):
     def __init__(self, text: str, catalog_rows: list[dict[str, Any]]):
         super().__init__()
         self.text = text
-        self.catalog_rows = list(catalog_rows)
+        self.catalog_rows = [dict(row) for row in catalog_rows]
 
     @Slot()
     def run(self):

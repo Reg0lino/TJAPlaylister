@@ -13,7 +13,7 @@ ApplicationWindow {
     title: "TJAPlaylister"
     color: "#000000"
 
-    // TaikoPlaylister dark palette
+    // Taiko suite dark palette
     property color panel: "#050505"
     property color panelAlt: "#151515"
     property color surface: "#151515"
@@ -30,7 +30,6 @@ ApplicationWindow {
     property color blue: "#40A7FF"
     property color coral: "#EF451A"
     property color taikoYellow: "#E5BC71"
-
     property real baseFontScale: 1.12
     property real uiZoom: bridge.uiZoom
     property string pendingPlaylistSortKey: "title"
@@ -52,14 +51,14 @@ ApplicationWindow {
     function statusWithHighlightedLibraryCount(value) {
         return escapeRichText(value).replace(
             /(Library ready\.\s*)([\d,]+)/i,
-            '$1<font color="#57B8CA"><b>$2</b></font>'
+            '$1<font color="#40A7FF"><b>$2</b></font>'
         )
     }
 
     function summaryWithHighlightedTjaCount(value) {
         return escapeRichText(value).replace(
             /^([\d,]+)(?=\s+TJA files\b)/i,
-            '<font color="#EE6F5E"><b>$1</b></font>'
+            '<font color="#EF451A"><b>$1</b></font>'
         )
     }
 
@@ -131,7 +130,7 @@ ApplicationWindow {
         standardButtons: Dialog.Yes | Dialog.Cancel
         anchors.centerIn: parent
         width: 460
-        background: Rectangle { color: "#17090b"; border.color: window.taikoRed; border.width: 2; radius: 0 }
+        background: Rectangle { color: "#050505"; border.color: window.taikoRed; border.width: 2; radius: 0 }
         contentItem: ColumnLayout {
             spacing: 9
             Text {
@@ -173,7 +172,7 @@ ApplicationWindow {
                     bridge.openAudioCandidate(index)
                     audioChoiceDialog.close()
                 }
-                background: Rectangle { color: highlighted ? "#251619" : "#090c0f"; border.color: window.line; border.width: 1 }
+                background: Rectangle { color: highlighted ? "#151515" : "#151515"; border.color: window.line; border.width: 1 }
                 contentItem: Text {
                     text: modelData
                     color: window.textMain
@@ -201,7 +200,7 @@ ApplicationWindow {
         standardButtons: Dialog.Yes | Dialog.Cancel
         anchors.centerIn: parent
         width: Math.min(500, window.width - 40)
-        background: Rectangle { color: "#17090b"; border.color: window.taikoRed; border.width: 2; radius: 0 }
+        background: Rectangle { color: "#050505"; border.color: window.taikoRed; border.width: 2; radius: 0 }
         contentItem: ColumnLayout {
             spacing: 9
             Text {
@@ -259,7 +258,7 @@ ApplicationWindow {
                 id: batchDropSurface
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                color: "#060809"
+                color: "#151515"
                 border.color: window.blue
                 border.width: 1
                 ScrollView {
@@ -334,7 +333,7 @@ ApplicationWindow {
             Rectangle {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                color: "#060809"
+                color: "#151515"
                 border.color: window.line
                 border.width: 1
                 ListView {
@@ -349,10 +348,10 @@ ApplicationWindow {
                     ScrollBar.vertical: ScrollBar {
                         width: 7
                         policy: ScrollBar.AsNeeded
-                        background: Rectangle { color: "#020304" }
+                        background: Rectangle { color: "#000000" }
                         contentItem: Rectangle {
                             implicitWidth: 5
-                            color: parent.pressed ? "#7f2428" : parent.hovered ? "#3d454d" : "#22282e"
+                            color: parent.pressed ? "#EF451A" : parent.hovered ? "#777777" : "#343434"
                         }
                     }
                     WheelHandler {
@@ -372,7 +371,7 @@ ApplicationWindow {
                         Rectangle {
                             anchors.fill: parent
                             visible: model.kind === "header"
-                            color: "#14202a"
+                            color: "#151515"
                             border.color: window.line
                             border.width: 1
                             RowLayout {
@@ -390,7 +389,7 @@ ApplicationWindow {
                                 Text {
                                     text: model.status
                                     color: model.status.indexOf("EXACT") === 0 ? window.blue :
-                                           model.status.indexOf("NOT FOUND") === 0 ? window.coral : "#E5BC71"
+                                           model.status.indexOf("NOT FOUND") === 0 ? window.coral : window.taikoYellow
                                     font.pixelSize: Math.round(9 * window.baseFontScale)
                                     font.bold: true
                                 }
@@ -409,8 +408,8 @@ ApplicationWindow {
                         Rectangle {
                             anchors.fill: parent
                             visible: model.kind === "candidate"
-                            color: index % 2 ? "#090d10" : "#080a0c"
-                            border.color: model.selected ? window.blue : "#20272d"
+                            color: index % 2 ? "#101010" : "#151515"
+                            border.color: model.selected ? window.blue : "#343434"
                             border.width: model.selected ? 1 : 0
                             RowLayout {
                                 anchors.fill: parent
@@ -436,7 +435,7 @@ ApplicationWindow {
                                     Text {
                                         Layout.fillWidth: true
                                         text: model.tja_title.length ? "TJA TITLE  " + model.tja_title : ""
-                                        color: "#b9c7ce"
+                                        color: "#A0A0A0"
                                         font.pixelSize: Math.round(9 * window.baseFontScale)
                                         elide: Text.ElideRight
                                     }
@@ -450,7 +449,7 @@ ApplicationWindow {
                                     Text {
                                         Layout.fillWidth: true
                                         text: "FOLDER  " + model.folder + "    FILE  " + model.file_details
-                                        color: "#9ca7ad"
+                                        color: "#777777"
                                         font.pixelSize: Math.round(9 * window.baseFontScale)
                                         elide: Text.ElideMiddle
                                     }
@@ -458,7 +457,7 @@ ApplicationWindow {
                                         Layout.fillWidth: true
                                         visible: model.comment.length > 0 || model.category.length > 0 || model.genre.length > 0
                                         text: [model.comment, model.category, model.genre].filter(function(value) { return value.length > 0 }).join("  ·  ")
-                                        color: "#7f929c"
+                                        color: "#777777"
                                         font.pixelSize: Math.round(9 * window.baseFontScale)
                                         elide: Text.ElideRight
                                     }
@@ -469,7 +468,7 @@ ApplicationWindow {
                                     Text {
                                         Layout.fillWidth: true
                                         text: model.match_label
-                                        color: model.match_label.indexOf("Exact") === 0 ? window.blue : "#E5BC71"
+                                        color: model.match_label.indexOf("Exact") === 0 ? window.blue : window.taikoYellow
                                         font.pixelSize: Math.round(9 * window.baseFontScale)
                                         font.bold: true
                                         wrapMode: Text.WordWrap
@@ -485,7 +484,7 @@ ApplicationWindow {
                                 }
                                 SongActionButton {
                                     glyph: "📂"
-                                    accent: "#8b7448"
+                                    accent: window.taikoYellow
                                     enabled: model.identity.length > 0
                                     ToolTip.text: "Open the folder containing this TJA chart"
                                     onClicked: bridge.openSongFolder(model.identity)
@@ -586,7 +585,7 @@ ApplicationWindow {
         standardButtons: Dialog.Yes | Dialog.Cancel
         anchors.centerIn: parent
         width: Math.min(520, window.width - 40)
-        background: Rectangle { color: "#17090b"; border.color: window.taikoRed; border.width: 2; radius: 0 }
+        background: Rectangle { color: "#050505"; border.color: window.taikoRed; border.width: 2; radius: 0 }
         contentItem: ColumnLayout {
             spacing: 9
             Text {
@@ -615,7 +614,7 @@ ApplicationWindow {
         standardButtons: Dialog.Yes | Dialog.Cancel
         anchors.centerIn: parent
         width: Math.min(520, window.width - 40)
-        background: Rectangle { color: "#17090b"; border.color: window.taikoRed; border.width: 2; radius: 0 }
+        background: Rectangle { color: "#050505"; border.color: window.taikoRed; border.width: 2; radius: 0 }
         contentItem: ColumnLayout {
             spacing: 9
             Text {
@@ -650,7 +649,7 @@ ApplicationWindow {
         property string warningMessage: "This action can't be completed."
 
         background: Rectangle {
-            color: "#17090b"
+            color: "#050505"
             border.color: window.taikoRed
             border.width: 2
             radius: 0
@@ -675,12 +674,12 @@ ApplicationWindow {
                     Layout.preferredWidth: 62
                     Layout.preferredHeight: 62
                     color: window.taikoRed
-                    border.color: "#ff8585"
+                    border.color: "#FF8A6D"
                     border.width: 1
                     Text {
                         anchors.centerIn: parent
                         text: "!"
-                        color: "#17090b"
+                        color: "#050505"
                         font.pixelSize: 48
                         font.bold: true
                     }
@@ -700,7 +699,7 @@ ApplicationWindow {
                     Text {
                         Layout.fillWidth: true
                         text: restrictionWarning.warningHeading
-                        color: "#fff1f1"
+                        color: "#FFFFFF"
                         font.pixelSize: Math.round(23 * window.baseFontScale)
                         font.bold: true
                         wrapMode: Text.WordWrap
@@ -718,7 +717,7 @@ ApplicationWindow {
             Rectangle {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 1
-                color: "#6d292e"
+                color: "#292929"
             }
 
             RowLayout {
@@ -739,8 +738,8 @@ ApplicationWindow {
                         verticalAlignment: Text.AlignVCenter
                     }
                     background: Rectangle {
-                        color: parent.down ? "#be292f" : parent.hovered ? "#ff6868" : window.taikoRed
-                        border.color: "#ff9292"
+                        color: parent.down ? "#C93616" : parent.hovered ? "#FF704B" : window.taikoRed
+                        border.color: "#FF8A6D"
                         border.width: 1
                     }
                 }
@@ -758,7 +757,7 @@ ApplicationWindow {
         hoverEnabled: true
         contentItem: Text {
             text: control.text
-            color: control.enabled ? (control.quiet ? window.muted : window.textMain) : "#56616b"
+            color: control.enabled ? (control.quiet ? window.muted : window.textMain) : "#777777"
             font.pixelSize: Math.round(12 * window.baseFontScale)
             font.bold: true
             horizontalAlignment: Text.AlignHCenter
@@ -766,8 +765,8 @@ ApplicationWindow {
             elide: Text.ElideRight
         }
         background: Rectangle {
-            color: control.down ? "#18232c" : control.hovered ? "#111a21" : "#080a0c"
-            border.color: control.enabled ? control.accent : "#252a2f"
+            color: control.down ? "#292929" : control.hovered ? "#202020" : "#151515"
+            border.color: control.enabled ? control.accent : "#343434"
             border.width: 1
             radius: 0
         }
@@ -787,15 +786,15 @@ ApplicationWindow {
         hoverEnabled: true
         contentItem: Text {
             text: actionControl.glyph
-            color: actionControl.enabled ? window.textMain : "#56616b"
+            color: actionControl.enabled ? window.textMain : "#777777"
             font.family: "Segoe UI Emoji"
             font.pixelSize: Math.round(16 * window.baseFontScale)
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
         }
         background: Rectangle {
-            color: actionControl.down ? "#18232c" : actionControl.hovered ? "#111a21" : "#080a0c"
-            border.color: actionControl.enabled ? actionControl.accent : "#252a2f"
+            color: actionControl.down ? "#292929" : actionControl.hovered ? "#202020" : "#151515"
+            border.color: actionControl.enabled ? actionControl.accent : "#343434"
             border.width: 1
             radius: 0
         }
@@ -808,12 +807,12 @@ ApplicationWindow {
         color: window.textMain
         selectedTextColor: "#050607"
         selectionColor: window.taikoRed
-        placeholderTextColor: "#66717a"
+        placeholderTextColor: "#777777"
         font.pixelSize: Math.round(13 * window.baseFontScale)
         leftPadding: 12
         rightPadding: 10
         background: Rectangle {
-            color: "#07090b"
+            color: "#151515"
             border.color: parent.activeFocus ? window.taikoRed : window.line
             border.width: 1
             radius: 0
@@ -843,7 +842,7 @@ ApplicationWindow {
             anchors.verticalCenter: parent.verticalCenter
         }
         background: Rectangle {
-            color: "#07090b"
+            color: "#151515"
             border.color: parent.activeFocus ? window.blue : window.line
             border.width: 1
             radius: 0
@@ -857,7 +856,7 @@ ApplicationWindow {
                 verticalAlignment: Text.AlignVCenter
                 elide: Text.ElideRight
             }
-            background: Rectangle { color: highlighted ? "#1b2b39" : "#090c0f" }
+            background: Rectangle { color: highlighted ? "#202020" : "#151515" }
         }
         popup: Popup {
             y: combo.height
@@ -870,7 +869,7 @@ ApplicationWindow {
                 currentIndex: combo.highlightedIndex
                 ScrollIndicator.vertical: ScrollIndicator { }
             }
-            background: Rectangle { color: "#090c0f"; border.color: window.line; border.width: 1; radius: 0 }
+            background: Rectangle { color: "#151515"; border.color: window.line; border.width: 1; radius: 0 }
         }
     }
 
@@ -1026,7 +1025,7 @@ ApplicationWindow {
                                 anchors.verticalCenter: parent.verticalCenter
                                 width: 26
                                 height: 26
-                                color: resetMouse.containsMouse ? "#251619" : "#101519"
+                                color: resetMouse.containsMouse ? "#151515" : "#101519"
                                 border.color: resetMouse.containsMouse ? window.taikoRed : window.line
                                 border.width: 1
 
@@ -1116,7 +1115,7 @@ ApplicationWindow {
                         Rectangle {
                             Layout.fillWidth: true
                             Layout.fillHeight: true
-                            color: "#060809"
+                            color: "#151515"
                             border.color: window.line
                             border.width: 1
 
@@ -1131,10 +1130,10 @@ ApplicationWindow {
                                 ScrollBar.vertical: ScrollBar {
                                     width: 7
                                     policy: ScrollBar.AsNeeded
-                                    background: Rectangle { color: "#020304" }
+                                    background: Rectangle { color: "#000000" }
                                     contentItem: Rectangle {
                                         implicitWidth: 5
-                                        color: parent.pressed ? "#7f2428" : parent.hovered ? "#3d454d" : "#22282e"
+                                        color: parent.pressed ? "#EF451A" : parent.hovered ? "#777777" : "#343434"
                                     }
                                 }
                                 WheelHandler {
@@ -1154,13 +1153,13 @@ ApplicationWindow {
                                     height: Math.max(84, songInfoColumn.implicitHeight + 14)
                                     property var cardCategories: (model.categories && model.categories.length)
                                                                   ? model.categories : [model.category || "Other"]
-                                    color: rowMouse.containsMouse ? "#10171d" : (index % 2 ? "#080b0d" : "#060809")
+                                    color: rowMouse.containsMouse ? "#10171d" : (index % 2 ? "#101010" : "#151515")
                                     Rectangle {
                                         anchors.left: parent.left
                                         anchors.right: parent.right
                                         anchors.bottom: parent.bottom
                                         height: 1
-                                        color: "#1d242a"
+                                        color: "#292929"
                                     }
                                     RowLayout {
                                         anchors.fill: parent
@@ -1176,13 +1175,13 @@ ApplicationWindow {
                                                 anchors.centerIn: parent
                                                 width: 18
                                                 height: 18
-                                                color: model.selected ? window.taikoRed : "#060809"
-                                                border.color: model.selected ? window.taikoRed : (model.playlistable ? "#64717b" : "#30363b")
+                                                color: model.selected ? window.taikoRed : "#151515"
+                                                border.color: model.selected ? window.taikoRed : (model.playlistable ? "#64717b" : "#343434")
                                                 border.width: 1
                                                 Text {
                                                     anchors.centerIn: parent
                                                     text: model.selected ? "✓" : ""
-                                                    color: "#060809"
+                                                    color: "#151515"
                                                     font.pixelSize: Math.round(12 * window.baseFontScale)
                                                     font.bold: true
                                                 }
@@ -1230,7 +1229,7 @@ ApplicationWindow {
                                                     Text {
                                                         Layout.fillWidth: true
                                                         text: model.subtitle.length ? model.subtitle : "Not listed"
-                                                        color: model.subtitle.length ? "#b8c1c8" : "#65717a"
+                                                        color: model.subtitle.length ? "#A0A0A0" : "#777777"
                                                         font.pixelSize: Math.round(11 * window.baseFontScale)
                                                         elide: Text.ElideRight
                                                     }
@@ -1260,7 +1259,7 @@ ApplicationWindow {
                                                                     id: categoryChipLabel
                                                                     anchors.centerIn: parent
                                                                     text: categoryChip.displayCategory
-                                                                    color: "#FFF9F2"
+                                                                    color: "#FFFFFF"
                                                                     font.pixelSize: Math.round(10 * window.baseFontScale)
                                                                     font.bold: true
                                                                     style: Text.Outline
@@ -1272,7 +1271,7 @@ ApplicationWindow {
                                                     Text {
                                                         Layout.fillWidth: true
                                                         text: "GENRE  " + (model.genre || "Not tagged")
-                                                        color: "#c4ccd2"
+                                                        color: "#A0A0A0"
                                                         font.pixelSize: Math.round(9 * window.baseFontScale)
                                                         horizontalAlignment: Text.AlignRight
                                                         elide: Text.ElideRight
@@ -1286,7 +1285,7 @@ ApplicationWindow {
                                                     Layout.fillWidth: true
                                                     Layout.preferredWidth: 300
                                                     text: "FOLDER  " + window.listText(model.songFolders, model.songFolder || "Unknown")
-                                                    color: "#9ca5ad"
+                                                    color: "#A0A0A0"
                                                     font.pixelSize: Math.round(9 * window.baseFontScale)
                                                     elide: Text.ElideMiddle
                                                 }
@@ -1294,7 +1293,7 @@ ApplicationWindow {
                                                     Layout.preferredWidth: 190
                                                     Layout.minimumWidth: 125
                                                     text: "ESE CATEGORY  " + window.listText(model.eseCategories, "Unlisted")
-                                                    color: "#9db8d0"
+                                                    color: "#40A7FF"
                                                     font.pixelSize: Math.round(9 * window.baseFontScale)
                                                     elide: Text.ElideRight
                                                 }
@@ -1302,7 +1301,7 @@ ApplicationWindow {
                                                     Layout.preferredWidth: 235
                                                     Layout.minimumWidth: 165
                                                     text: "DIFFICULTY  " + window.difficultyText(model.levels)
-                                                    color: "#c0c7ce"
+                                                    color: "#A0A0A0"
                                                     font.pixelSize: Math.round(9 * window.baseFontScale)
                                                     elide: Text.ElideRight
                                                 }
@@ -1315,8 +1314,8 @@ ApplicationWindow {
                                             Rectangle {
                                                 Layout.preferredWidth: 34
                                                 Layout.preferredHeight: 32
-                                                color: folderHover.hovered ? "#201b10" : "#080a0c"
-                                                border.color: "#8b7448"
+                                                color: folderHover.hovered ? "#151515" : "#151515"
+                                                border.color: window.taikoYellow
                                                 border.width: 1
                                                 Text {
                                                     anchors.centerIn: parent
@@ -1335,7 +1334,7 @@ ApplicationWindow {
                                             Rectangle {
                                                 Layout.preferredWidth: 34
                                                 Layout.preferredHeight: 32
-                                                color: playHover.hovered ? "#111a21" : "#080a0c"
+                                                color: playHover.hovered ? "#202020" : "#151515"
                                                 border.color: window.blue
                                                 border.width: 1
                                                 Text {
@@ -1451,7 +1450,7 @@ ApplicationWindow {
                             }
                             FlatButton {
                                 text: "REVERT"
-                                accent: "#77828c"
+                                accent: "#777777"
                                 quiet: true
                                 enabled: bridge.isDirty
                                 ToolTip.text: "Discard unsaved edits and reload the saved playlist"
@@ -1477,7 +1476,7 @@ ApplicationWindow {
                             }
                             FlatButton {
                                 text: "DELETE"
-                                accent: "#c46a59"
+                                accent: window.taikoRed
                                 quiet: true
                                 enabled: bridge.currentPlaylistIndex >= 0
                                 ToolTip.text: "Delete the current playlist files"
@@ -1557,7 +1556,7 @@ ApplicationWindow {
                             id: playlistFrame
                             Layout.fillWidth: true
                             Layout.fillHeight: true
-                            color: "#060809"
+                            color: "#151515"
                             border.color: window.line
                             border.width: 1
 
@@ -1611,10 +1610,10 @@ ApplicationWindow {
                                 ScrollBar.vertical: ScrollBar {
                                     width: 7
                                     policy: ScrollBar.AsNeeded
-                                    background: Rectangle { color: "#020304" }
+                                    background: Rectangle { color: "#000000" }
                                     contentItem: Rectangle {
                                         implicitWidth: 5
-                                        color: parent.pressed ? "#7f2428" : parent.hovered ? "#3d454d" : "#22282e"
+                                        color: parent.pressed ? "#EF451A" : parent.hovered ? "#777777" : "#343434"
                                     }
                                 }
                                 WheelHandler {
@@ -1640,13 +1639,13 @@ ApplicationWindow {
                                     width: playlistList.width - 8
                                     height: playlistFrame.trackHeight
                                     color: playlistFrame.dragActive && playlistFrame.dragSourceIndex === index
-                                           ? "#12191f" : (index % 2 ? "#080b0d" : "#060809")
+                                           ? "#202020" : (index % 2 ? "#101010" : "#151515")
                                     Rectangle {
                                         anchors.left: parent.left
                                         anchors.right: parent.right
                                         anchors.bottom: parent.bottom
                                         height: 1
-                                        color: "#1d242a"
+                                        color: "#292929"
                                     }
                                     RowLayout {
                                         anchors.fill: parent
@@ -1714,13 +1713,13 @@ ApplicationWindow {
                                             Layout.fillWidth: true
                                             spacing: 3
                                             Text { text: model.title; color: window.textMain; font.pixelSize: Math.round(12 * window.baseFontScale); font.bold: true; elide: Text.ElideRight; Layout.fillWidth: true }
-                                            Text { text: model.subtitle.length ? model.subtitle : (model.available ? "(no subtitle)" : "Not found in current catalog"); color: model.available ? window.muted : "#c58a65"; font.pixelSize: Math.round(10 * window.baseFontScale); elide: Text.ElideRight; Layout.fillWidth: true }
+                                            Text { text: model.subtitle.length ? model.subtitle : (model.available ? "(no subtitle)" : "Not found in current catalog"); color: model.available ? window.muted : window.taikoYellow; font.pixelSize: Math.round(10 * window.baseFontScale); elide: Text.ElideRight; Layout.fillWidth: true }
                                         }
-                                        SongActionButton { glyph: "📂"; accent: "#8b7448"; enabled: model.available; ToolTip.text: "Open the folder containing this TJA chart"; onClicked: bridge.openPlaylistSongFolder(index) }
+                                        SongActionButton { glyph: "📂"; accent: window.taikoYellow; enabled: model.available; ToolTip.text: "Open the folder containing this TJA chart"; onClicked: bridge.openPlaylistSongFolder(index) }
                                         SongActionButton { glyph: "▶"; accent: window.blue; enabled: model.available; ToolTip.text: "Play this chart's associated audio"; onClicked: bridge.playPlaylistSong(index) }
                                         FlatButton { text: "↑"; accent: window.line; quiet: true; Layout.preferredWidth: 25; ToolTip.text: "Move up"; enabled: index > 0; onClicked: bridge.movePlaylistSong(index, -1) }
                                         FlatButton { text: "↓"; accent: window.line; quiet: true; Layout.preferredWidth: 25; ToolTip.text: "Move down"; enabled: index < playlistList.count - 1; onClicked: bridge.movePlaylistSong(index, 1) }
-                                        FlatButton { text: "×"; accent: "#c46a59"; quiet: true; Layout.preferredWidth: 26; ToolTip.text: "Remove from this playlist"; onClicked: bridge.removePlaylistSong(index) }
+                                        FlatButton { text: "×"; accent: window.taikoRed; quiet: true; Layout.preferredWidth: 26; ToolTip.text: "Remove from this playlist"; onClicked: bridge.removePlaylistSong(index) }
                                     }
                                 }
                                 Text {
@@ -1757,7 +1756,7 @@ ApplicationWindow {
                                     playlistFrame.dragPointerY - height / 2))
                                 width: playlistList.width - 15
                                 height: playlistFrame.trackHeight
-                                color: "#172027"
+                                color: "#202020"
                                 border.color: window.taikoRed
                                 border.width: 1
                                 opacity: 0.98

@@ -5,7 +5,7 @@ import ast
 from pathlib import Path
 import unittest
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parent.parent
 APP_PATH = ROOT / "tja_playlister_app.py"
 QML_PATH = ROOT / "qml" / "Main.qml"
 
@@ -70,7 +70,6 @@ class TestBlockingWarningContract(unittest.TestCase):
         self.assertIn("function onWarningRequested(heading, message)", self.qml)
         self.assertIn("restrictionWarning.open()", self.qml)
         self.assertIn('text: "ACTION BLOCKED"', self.qml)
-        self.assertIn('color: "#17090b"', self.qml)
         self.assertIn("UNDERSTOOD", self.qml)
 
     def test_playlist_arrangement_has_large_list_confirmation_and_remains_editable(self):
