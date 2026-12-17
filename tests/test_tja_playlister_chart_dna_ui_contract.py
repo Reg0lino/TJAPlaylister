@@ -7,7 +7,7 @@ from pathlib import Path
 class ChartDnaUiContractTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.qml_path = Path(__file__).resolve().parents[1] / "qml" / "Main.qml"
+        cls.qml_path = Path(__file__).resolve().parents[1] / "qml" / "ChartDnaWindow.qml"
         cls.qml = cls.qml_path.read_text(encoding="utf-8")
 
     def test_branch_scope_selector_is_present(self):

@@ -8,12 +8,12 @@ class PatternFinderUiContractTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         root = Path(__file__).resolve().parents[1]
-        cls.qml = (root / "qml" / "Main.qml").read_text(encoding="utf-8")
+        cls.qml = (root / "qml" / "Main.qml").read_text(encoding="utf-8") + "\n" + (root / "qml" / "PatternFinderWindow.qml").read_text(encoding="utf-8")
         cls.app = (root / "tja_playlister_app.py").read_text(encoding="utf-8")
 
     def test_library_analysis_is_available_from_the_main_header(self):
         self.assertIn('text: "◎ PATTERN FINDER"', self.qml)
-        self.assertIn("bridge.runPatternFinder(patternFinderDialog.scopeCode())", self.qml)
+        self.assertIn("backend.runPatternFinder(patternFinderDialog.scopeCode())", self.qml)
         self.assertIn("def runPatternFinder(self, scope: str)", self.app)
 
     def test_pattern_finder_supports_triples_quads_and_signature_filtering(self):
@@ -46,7 +46,7 @@ class PatternFinderUiContractTests(unittest.TestCase):
         self.assertIn("pattern_thread.wait()", self.app)
         self.assertIn("Wait for whole-library Pattern Finder analysis to finish before refreshing Songs.", self.app)
         self.assertIn("Wait for whole-library Pattern Finder analysis to finish before changing the Songs folder.", self.app)
-        self.assertIn('enabled: !bridge.patternFinderBusy', self.qml)
+        self.assertIn('enabled: !backend.patternFinderBusy', self.qml)
 
 
 if __name__ == "__main__":
