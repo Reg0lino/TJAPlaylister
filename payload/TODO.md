@@ -31,3 +31,10 @@ Investigate a future optional integration that can identify the song currently s
 - Continue validating the standalone Qt Quick windows at common desktop resolutions and Windows display-scaling settings.
 - Keep the ZIP updater's explicit application-file allow-list synchronized with new Python modules and QML components.
 - Keep generated analysis data, local databases, backups, and downloaded patch bundles out of Git.
+
+## Add project to website
+
+- Package for release
+- Create Demo Reel
+- Create TaikoLab Showcase website
+- Publish to Github Pages
