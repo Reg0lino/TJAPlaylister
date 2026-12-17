@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-TAG_RULES_VERSION = 1
+TAG_RULES_VERSION = 2
 
 # These are explicit initial classification rules, not library-relative bands.
 # Low/Medium/High overall density labels are intentionally deferred until the
@@ -64,7 +64,10 @@ def _add(
     })
 
 
-def classify_chart_metrics(metrics: Mapping[str, Any] | None) -> list[dict[str, Any]]:
+def classify_chart_metrics(
+    metrics: Mapping[str, Any] | None,
+    density_calibration: Mapping[str, Any] | None = None,
+) -> list[dict[str, Any]]:
     """Return stable, explainable tags for one common or branch metric bucket.
 
     A tag includes the evidence used to assign it and a plain-language reason.
@@ -175,6 +178,31 @@ def classify_chart_metrics(metrics: Mapping[str, Any] | None) -> list[dict[str, 
             tags, "Density", "Density Peaks",
             f"The densest measure is {ratio:.2f}× the average measure NPS (rule: at least {DENSITY_PEAK_RATIO:.2f}×).",
             {"average_measure_nps": average_value, "maximum_measure_nps": maximum_value, "peak_ratio": round(ratio, 4)},
+        )
+
+    # Library-relative density bands are enabled only after a whole-library
+    # analysis has produced a valid calibration for the current Songs root.
+    calibration = _mapping(density_calibration)
+    average_nps = _number(density.get("average_nps"), -1.0)
+    low_upper = _number(calibration.get("low_upper_nps"), -1.0)
+    medium_upper = _number(calibration.get("medium_upper_nps"), -1.0)
+    if calibration.get("enabled") and average_nps > 0 and 0 <= low_upper < medium_upper:
+        if average_nps <= low_upper:
+            density_label = "Low Density"
+        elif average_nps <= medium_upper:
+            density_label = "Medium Density"
+        else:
+            density_label = "High Density"
+        _add(
+            tags, "Density", density_label,
+            f"The chart averages {average_nps:.2f} notes per second. The installed library's calibrated cutoffs are Low ≤ {low_upper:.2f} NPS and Medium ≤ {medium_upper:.2f} NPS.",
+            {
+                "average_nps": average_nps,
+                "low_upper_nps": low_upper,
+                "medium_upper_nps": medium_upper,
+                "calibration_sample_count": int(_number(calibration.get("sample_count"))),
+                "calibration_method": str(calibration.get("method") or ""),
+            },
         )
 
     don_ratio = _number(notes.get("don_ratio"))

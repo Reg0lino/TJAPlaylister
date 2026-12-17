@@ -14,15 +14,19 @@ from typing import Any, Callable, Iterable
 from tja_playlister_analysis import analyze_tja_file
 from tja_playlister_analysis_store import AnalysisStoreError, TjaAnalysisStore
 from tja_playlister_chart_dna_tags import TAG_RULES_VERSION, classify_chart_metrics
+from tja_playlister_pattern_finder import load_density_calibration
 
 ProgressCallback = Callable[[int, int, str], None]
 
 
-def _add_descriptive_tags(analysis: dict[str, Any]) -> dict[str, Any]:
+def _add_descriptive_tags(
+    analysis: dict[str, Any],
+    density_calibration: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Enrich a view copy with independently versioned course/branch tags."""
     enriched = json.loads(json.dumps(analysis, ensure_ascii=False, allow_nan=False))
     for course in enriched.get("courses", []):
-        course["tags"] = classify_chart_metrics(course.get("common") or {})
+        course["tags"] = classify_chart_metrics(course.get("common") or {}, density_calibration)
         branch_sections = course.get("branch_sections", [])
         if branch_sections:
             course["tags"].append({
@@ -34,26 +38,25 @@ def _add_descriptive_tags(analysis: dict[str, Any]) -> dict[str, Any]:
             })
         for section in branch_sections:
             for branch in section.get("branches", {}).values():
-                branch["tags"] = classify_chart_metrics(branch.get("metrics") or {})
+                branch["tags"] = classify_chart_metrics(branch.get("metrics") or {}, density_calibration)
     return enriched
 
 
-def analyze_chart_paths(
+def iter_analyzed_chart_paths(
     paths: Iterable[str | Path],
     songs_root: str | Path,
     analysis_dir: str | Path,
     progress_callback: ProgressCallback | None = None,
-) -> list[dict[str, Any]]:
-    """Load current JSON records or analyze/save each physical TJA file.
+):
+    """Yield one current analysis at a time to keep whole-library runs bounded.
 
-    Each chart is handled independently: one unavailable or malformed file is
-    returned as an error entry without preventing other copies from loading.
-    Results contain no absolute source paths, making them safe to pass to QML.
-    The tag classifier runs after cache loading and does not alter persisted
-    parser JSON, so tag-rule revisions do not require re-parsing source charts.
+    The cache/store instance is reused for the full iterator. Every physical
+    source is still fingerprinted independently and one bad file does not stop
+    later paths from being processed.
     """
     root = Path(songs_root).expanduser().resolve()
     store = TjaAnalysisStore(analysis_dir, root)
+    density_calibration = load_density_calibration(analysis_dir, root)
 
     normalized: list[Path] = []
     seen: set[str] = set()
@@ -64,7 +67,6 @@ def analyze_chart_paths(
             seen.add(key)
             normalized.append(candidate)
 
-    results: list[dict[str, Any]] = []
     total = len(normalized)
     for index, chart_path in enumerate(normalized, start=1):
         relative = str(chart_path)
@@ -75,35 +77,43 @@ def analyze_chart_paths(
             if analysis is None:
                 analysis = analyze_tja_file(chart_path)
                 store.save_analysis(chart_path, analysis)
-                # The store saves a portable copy; mirror its source fields in
-                # the in-memory result so the QML layer never sees an absolute path.
                 source = analysis.get("source")
                 if isinstance(source, dict):
                     source.pop("path", None)
                     source["relative_path"] = relative
-            results.append({
+            result = {
                 "source_path": relative,
                 "cached": cached,
-                "analysis": _add_descriptive_tags(analysis),
+                "analysis": _add_descriptive_tags(analysis, density_calibration),
                 "error": "",
-            })
+            }
         except (OSError, ValueError, AnalysisStoreError, RuntimeError) as exc:
-            results.append({
+            result = {
                 "source_path": relative,
                 "cached": False,
                 "analysis": None,
                 "error": str(exc),
-            })
+            }
         except Exception as exc:  # Keep one bad source from killing the card's other copies.
-            results.append({
+            result = {
                 "source_path": relative,
                 "cached": False,
                 "analysis": None,
                 "error": f"Unexpected analysis error: {exc}",
-            })
+            }
         if progress_callback is not None:
             progress_callback(index, total, relative)
-    return results
+        yield result
 
 
-__all__ = ["analyze_chart_paths"]
+def analyze_chart_paths(
+    paths: Iterable[str | Path],
+    songs_root: str | Path,
+    analysis_dir: str | Path,
+    progress_callback: ProgressCallback | None = None,
+) -> list[dict[str, Any]]:
+    """Compatibility wrapper returning a list for the existing single-card UI."""
+    return list(iter_analyzed_chart_paths(paths, songs_root, analysis_dir, progress_callback))
+
+
+__all__ = ["analyze_chart_paths", "iter_analyzed_chart_paths"]

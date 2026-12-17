@@ -24,7 +24,8 @@ from PySide6.QtCore import (
 from PySide6.QtGui import QDesktopServices
 
 from tja_playlister_catalog import CatalogScanner, DEFAULT_SONGS_ROOT
-from tja_playlister_chart_dna import analyze_chart_paths
+from tja_playlister_chart_dna import analyze_chart_paths, iter_analyzed_chart_paths
+from tja_playlister_pattern_finder import analyze_library_patterns
 from tja_playlister_batch import match_batch_titles, parse_batch_titles
 from tja_playlister_logic import (
     CATEGORY_OPTIONS, OTHER_CATEGORY, catalog_sort_key, move_list_item, normalize_search_query,
@@ -495,6 +496,32 @@ class ChartAnalysisWorker(QObject):
             self.failed.emit(str(exc))
 
 
+class PatternFinderWorker(QObject):
+    finished = Signal(dict)
+    failed = Signal(str)
+    progress = Signal(int, int, str)
+
+    def __init__(self, paths: list[str], songs_root: Path, analysis_dir: Path):
+        super().__init__()
+        self.paths = list(paths)
+        self.songs_root = Path(songs_root)
+        self.analysis_dir = Path(analysis_dir)
+
+    @Slot()
+    def run(self):
+        try:
+            result = analyze_library_patterns(
+                self.paths,
+                self.songs_root,
+                self.analysis_dir,
+                iter_analyzed_chart_paths,
+                progress_callback=self.progress.emit,
+            )
+            self.finished.emit(result)
+        except Exception as exc:
+            self.failed.emit(str(exc))
+
+
 class TJAPlaylisterBridge(QObject):
     statusChanged = Signal()
     warningRequested = Signal(str, str)
@@ -522,6 +549,7 @@ class TJAPlaylisterBridge(QObject):
     filterControlsReset = Signal()
     chartAnalysisChanged = Signal()
     chartAnalysisRequested = Signal()
+    patternFinderChanged = Signal()
 
     def __init__(self, data_location: Path):
         super().__init__()
@@ -570,6 +598,14 @@ class TJAPlaylisterBridge(QObject):
         self._chart_analysis_error = ""
         self._chart_analysis_progress = 0
         self._chart_analysis_progress_total = 0
+        self._pattern_finder_thread: QThread | None = None
+        self._pattern_finder_worker: QObject | None = None
+        self._pattern_finder_busy = False
+        self._pattern_finder_json = "{}"
+        self._pattern_finder_status = "Whole-library analysis has not been run yet."
+        self._pattern_finder_error = ""
+        self._pattern_finder_progress = 0
+        self._pattern_finder_progress_total = 0
         self._load_saved_playlists()
 
     def _load_settings(self) -> None:
@@ -715,6 +751,31 @@ class TJAPlaylisterBridge(QObject):
         return self._chart_analysis_progress_total
 
 
+    @Property(bool, notify=patternFinderChanged)
+    def patternFinderBusy(self) -> bool:  # noqa: N802 - QML API
+        return self._pattern_finder_busy
+
+    @Property(str, notify=patternFinderChanged)
+    def patternFinderJson(self) -> str:  # noqa: N802 - QML API
+        return self._pattern_finder_json
+
+    @Property(str, notify=patternFinderChanged)
+    def patternFinderStatus(self) -> str:  # noqa: N802 - QML API
+        return self._pattern_finder_status
+
+    @Property(str, notify=patternFinderChanged)
+    def patternFinderError(self) -> str:  # noqa: N802 - QML API
+        return self._pattern_finder_error
+
+    @Property(int, notify=patternFinderChanged)
+    def patternFinderProgress(self) -> int:  # noqa: N802 - QML API
+        return self._pattern_finder_progress
+
+    @Property(int, notify=patternFinderChanged)
+    def patternFinderProgressTotal(self) -> int:  # noqa: N802 - QML API
+        return self._pattern_finder_progress_total
+
+
     @Property(int, notify=batchFilterChanged)
     def batchMatchTotalCount(self) -> int:  # noqa: N802 - QML API
         return len(self.songs_proxy.batch_identities)
@@ -819,6 +880,9 @@ class TJAPlaylisterBridge(QObject):
 
     @Slot()
     def refreshLibrary(self):  # noqa: N802 - QML API
+        if self._pattern_finder_busy:
+            self._set_status("Wait for whole-library Pattern Finder analysis to finish before refreshing Songs.")
+            return
         if self._busy:
             return
         if not self._songs_root.is_dir():
@@ -914,6 +978,9 @@ class TJAPlaylisterBridge(QObject):
     @Slot(str)
     def chooseSongsRoot(self, path: str):  # noqa: N802 - QML API
         candidate = Path(str(path or "")).expanduser()
+        if self._pattern_finder_busy:
+            self._warn("ANALYSIS IN PROGRESS", "Wait for whole-library Pattern Finder analysis to finish before changing the Songs folder.")
+            return
         if self._dirty:
             self._warn("SAVE OR REVERT FIRST", "You have unsaved playlist changes. Save or revert the current playlist before changing the Songs folder.")
             return
@@ -1155,6 +1222,121 @@ class TJAPlaylisterBridge(QObject):
     def _on_chart_analysis_thread_finished(self) -> None:
         self._chart_analysis_worker = None
         self._chart_analysis_thread = None
+
+    @Slot()
+    def analyzeEntireLibrary(self):  # noqa: N802 - QML API
+        if self._pattern_finder_busy or self._chart_analysis_busy:
+            self._set_status("A CHART DNA analysis is already running.")
+            return
+        if self._busy:
+            self._set_status("Wait for the Songs catalog scan to finish before analyzing the library.")
+            return
+        if not self._songs_root.is_dir():
+            self._warn("SONGS FOLDER NOT FOUND", f"The configured Songs folder does not exist: {self._songs_root}")
+            return
+
+        paths: list[str] = []
+        seen: set[str] = set()
+        for row in self._catalog_rows:
+            raw_paths = row.get("paths") or [row.get("path")]
+            for raw_path in raw_paths:
+                if not raw_path:
+                    continue
+                candidate = Path(str(raw_path)).expanduser()
+                if candidate.suffix.casefold() != ".tja":
+                    continue
+                key = os.path.normcase(os.path.abspath(str(candidate))).casefold()
+                if key not in seen:
+                    seen.add(key)
+                    paths.append(str(candidate))
+        paths.sort(key=str.casefold)
+        if not paths:
+            self._warn("NO TJA CHARTS FOUND", "Refresh the Songs catalog and confirm that the configured folder contains .tja files.")
+            return
+
+        self._pattern_finder_busy = True
+        self._pattern_finder_json = "{}"
+        self._pattern_finder_error = ""
+        self._pattern_finder_progress = 0
+        self._pattern_finder_progress_total = len(paths)
+        self._pattern_finder_status = f"Preparing whole-library analysis for {len(paths):,} physical TJA files…"
+        self.patternFinderChanged.emit()
+
+        thread = QThread(self)
+        worker = PatternFinderWorker(
+            paths,
+            self._songs_root,
+            Path(__file__).resolve().parent / "tja_analysis",
+        )
+        worker.moveToThread(thread)
+        thread.started.connect(worker.run)
+        worker.progress.connect(self._on_pattern_finder_progress)
+        worker.finished.connect(self._on_pattern_finder_finished)
+        worker.failed.connect(self._on_pattern_finder_failed)
+        worker.finished.connect(thread.quit)
+        worker.failed.connect(thread.quit)
+        worker.finished.connect(worker.deleteLater)
+        worker.failed.connect(worker.deleteLater)
+        thread.finished.connect(thread.deleteLater)
+        thread.finished.connect(self._on_pattern_finder_thread_finished)
+        self._pattern_finder_thread = thread
+        self._pattern_finder_worker = worker
+        thread.start()
+
+    @Slot(int, int, str)
+    def _on_pattern_finder_progress(self, current: int, total: int, source_path: str) -> None:
+        self._pattern_finder_progress = int(current)
+        self._pattern_finder_progress_total = int(total)
+        self._pattern_finder_status = f"Analyzing library {current:,} of {total:,}: {Path(source_path).name}"
+        self.patternFinderChanged.emit()
+
+    @Slot(dict)
+    def _on_pattern_finder_finished(self, result: dict) -> None:
+        self._pattern_finder_json = json.dumps(result, ensure_ascii=False, separators=(",", ":"))
+        self._pattern_finder_busy = False
+        summary = result.get("summary") or {}
+        analyzed = int(summary.get("analyzed_files") or 0)
+        errors = int(summary.get("error_files") or 0)
+        calibration = result.get("density_calibration") or {}
+        density_status = (
+            f"Density bands calibrated at {calibration.get('low_upper_nps'):.2f} / {calibration.get('medium_upper_nps'):.2f} NPS."
+            if calibration.get("enabled") else "Density bands not activated: " + str(calibration.get("reason") or "insufficient samples.")
+        )
+        self._pattern_finder_status = (
+            f"{analyzed:,} physical chart(s) indexed; {summary.get('pattern_count', 0):,} pattern signatures; "
+            f"{errors:,} error(s). {density_status}"
+        )
+        self.patternFinderChanged.emit()
+        self._set_status("Whole-library CHART DNA analysis ready." if not errors else "Whole-library CHART DNA analysis completed with file errors.")
+
+    @Slot(str)
+    def _on_pattern_finder_failed(self, message: str) -> None:
+        self._pattern_finder_error = str(message)
+        self._pattern_finder_busy = False
+        self._pattern_finder_status = "Whole-library analysis failed."
+        self.patternFinderChanged.emit()
+        self._set_status("Pattern Finder analysis failed.")
+
+    @Slot()
+    def _on_pattern_finder_thread_finished(self) -> None:
+        self._pattern_finder_worker = None
+        self._pattern_finder_thread = None
+
+    @Slot(str)
+    def openPatternChartFolder(self, source_path: str):  # noqa: N802 - QML API
+        """Open the folder for a relative chart path from a Pattern Finder result."""
+        try:
+            root = self._songs_root.resolve(strict=True)
+            chart = (root / Path(str(source_path))).resolve(strict=True)
+            chart.relative_to(root)
+        except (OSError, RuntimeError, ValueError):
+            self._warn("CHART FOLDER NOT FOUND", "This Pattern Finder result no longer points to a chart inside the configured Songs folder.")
+            return
+        if not chart.is_file() or chart.suffix.casefold() != ".tja":
+            self._warn("CHART FILE NOT FOUND", "This Pattern Finder result no longer points to an available TJA file.")
+            return
+        self._open_chart_folder(str(chart))
+
 
     @Slot(int)
     def openPlaylistSongFolder(self, index: int):  # noqa: N802 - QML API
@@ -1790,3 +1972,6 @@ class TJAPlaylisterBridge(QObject):
             chart_thread.requestInterruption()
             # Chart analysis is read-only and must finish before Qt teardown.
             chart_thread.wait(5000)
+        pattern_thread = self._pattern_finder_thread
+        if pattern_thread is not None and pattern_thread.isRunning():
+            pattern_thread.wait()

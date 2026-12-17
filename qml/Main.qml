@@ -186,6 +186,347 @@ ApplicationWindow {
 
 
     Dialog {
+        id: patternFinderDialog
+        modal: true
+        title: "PATTERN FINDER · FULL LIBRARY"
+        anchors.centerIn: parent
+        width: Math.min(1160, window.width - 44)
+        height: Math.min(830, window.height - 44)
+        property var indexData: ({})
+        property string selectedPatternKey: ""
+        property int kindIndex: 0
+
+        function patternKey(item) {
+            return String(item.kind || "") + "|" + String(item.signature || "")
+        }
+
+        function refreshData() {
+            try {
+                indexData = JSON.parse(bridge.patternFinderJson || "{}")
+            } catch (error) {
+                indexData = ({})
+            }
+            const rows = visiblePatterns()
+            if (!rows.some(function(item) { return patternKey(item) === selectedPatternKey }))
+                selectedPatternKey = rows.length ? patternKey(rows[0]) : ""
+        }
+
+        function visiblePatterns() {
+            const all = indexData.patterns || []
+            const query = patternSearchField.text.trim().toUpperCase()
+            return all.filter(function(item) {
+                const kindMatches = kindIndex === 2 || (kindIndex === 0 ? item.kind === "Triples" : item.kind === "Quads")
+                const textMatches = !query || String(item.signature || "").toUpperCase().indexOf(query) >= 0
+                return kindMatches && textMatches
+            })
+        }
+
+        function selectedPattern() {
+            const rows = visiblePatterns()
+            for (let i = 0; i < rows.length; i++) {
+                if (patternKey(rows[i]) === selectedPatternKey)
+                    return rows[i]
+            }
+            return rows.length ? rows[0] : null
+        }
+
+        background: Rectangle { color: "#050505"; border.color: window.taikoYellow; border.width: 1; radius: 0 }
+
+        contentItem: ColumnLayout {
+            anchors.fill: parent
+            spacing: 9
+
+            RowLayout {
+                Layout.fillWidth: true
+                Text {
+                    Layout.fillWidth: true
+                    text: "CROSS-CHART NOTE PATTERNS"
+                    color: window.taikoYellow
+                    font.pixelSize: 13
+                    font.bold: true
+                    font.letterSpacing: 1
+                }
+                FlatButton {
+                    text: bridge.patternFinderBusy ? "ANALYZING…" : "ANALYZE LIBRARY"
+                    accent: window.taikoYellow
+                    enabled: !bridge.patternFinderBusy && !bridge.chartAnalysisBusy && !bridge.isBusy
+                    ToolTip.text: "Analyze every physical TJA file in the current Songs catalog; unchanged charts reuse their cached JSON"
+                    onClicked: bridge.analyzeEntireLibrary()
+                }
+            }
+
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 4
+                color: "#202020"
+                Rectangle {
+                    height: parent.height
+                    width: bridge.patternFinderProgressTotal > 0
+                           ? parent.width * Math.min(1, bridge.patternFinderProgress / bridge.patternFinderProgressTotal) : 0
+                    color: window.taikoYellow
+                }
+            }
+
+            Text {
+                Layout.fillWidth: true
+                text: bridge.patternFinderStatus
+                color: window.textSecondary
+                font.pixelSize: 10
+                wrapMode: Text.WordWrap
+            }
+            Text {
+                Layout.fillWidth: true
+                visible: bridge.patternFinderError.length > 0
+                text: bridge.patternFinderError
+                color: window.taikoRed
+                font.pixelSize: 10
+                wrapMode: Text.WordWrap
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+                ComboBox {
+                    Layout.preferredWidth: 150
+                    model: ["TRIPLES", "QUADS", "ALL"]
+                    currentIndex: patternFinderDialog.kindIndex
+                    onActivated: function(index) {
+                        patternFinderDialog.kindIndex = index
+                        patternFinderDialog.selectedPatternKey = ""
+                        patternFinderDialog.refreshData()
+                    }
+                }
+                TextField {
+                    id: patternSearchField
+                    Layout.fillWidth: true
+                    placeholderText: "Filter signatures (examples: DKD, DKKD, D-BD-K)…"
+                    color: window.textMain
+                    selectionColor: window.taikoRed
+                    selectedTextColor: "#FFFFFF"
+                    font.pixelSize: 12
+                    padding: 9
+                    background: Rectangle { color: "#101010"; border.color: window.line; border.width: 1 }
+                    onTextChanged: {
+                        const rows = patternFinderDialog.visiblePatterns()
+                        if (!rows.some(function(item) { return patternFinderDialog.patternKey(item) === patternFinderDialog.selectedPatternKey }))
+                            patternFinderDialog.selectedPatternKey = rows.length ? patternFinderDialog.patternKey(rows[0]) : ""
+                    }
+                }
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                spacing: 10
+
+                Rectangle {
+                    Layout.preferredWidth: 315
+                    Layout.minimumWidth: 250
+                    Layout.fillHeight: true
+                    color: "#090909"
+                    border.color: window.line
+                    border.width: 1
+                    ColumnLayout {
+                        anchors.fill: parent
+                        anchors.margins: 8
+                        spacing: 6
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Text { text: "PATTERN SIGNATURES"; color: window.taikoYellow; font.bold: true; font.pixelSize: 10 }
+                            Item { Layout.fillWidth: true }
+                            Text { text: patternFinderDialog.visiblePatterns().length.toLocaleString(Qt.locale(), 'f', 0); color: window.muted; font.pixelSize: 9 }
+                        }
+                        ListView {
+                            id: patternFinderList
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            clip: true
+                            spacing: 3
+                            model: patternFinderDialog.visiblePatterns()
+                            delegate: Rectangle {
+                                width: patternFinderList.width
+                                height: 48
+                                color: patternFinderDialog.patternKey(modelData) === patternFinderDialog.selectedPatternKey ? "#292217" : "#141414"
+                                border.color: patternFinderDialog.patternKey(modelData) === patternFinderDialog.selectedPatternKey ? window.taikoYellow : window.line
+                                border.width: 1
+                                RowLayout {
+                                    anchors.fill: parent
+                                    anchors.leftMargin: 9
+                                    anchors.rightMargin: 8
+                                    Text { text: modelData.kind === "Triples" ? "TRI" : "QUAD"; color: window.muted; font.bold: true; font.pixelSize: 9 }
+                                    Text { Layout.fillWidth: true; text: modelData.signature; color: window.textMain; font.bold: true; font.pixelSize: 13 }
+                                    Column {
+                                        spacing: 1
+                                        Text { text: "× " + Number(modelData.count || 0).toLocaleString(Qt.locale(), 'f', 0); color: window.taikoYellow; font.bold: true; font.pixelSize: 11; horizontalAlignment: Text.AlignRight }
+                                        Text { text: modelData.chart_count + " charts"; color: window.muted; font.pixelSize: 9; horizontalAlignment: Text.AlignRight }
+                                    }
+                                }
+                                TapHandler {
+                                    acceptedButtons: Qt.LeftButton
+                                    onTapped: patternFinderDialog.selectedPatternKey = patternFinderDialog.patternKey(modelData)
+                                }
+                            }
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            visible: patternFinderDialog.visiblePatterns().length === 0
+                            text: bridge.patternFinderBusy ? "Building the pattern index…" : "No signatures match this filter. Run ANALYZE LIBRARY first."
+                            color: window.muted
+                            wrapMode: Text.WordWrap
+                            font.pixelSize: 10
+                        }
+                    }
+                }
+
+                Rectangle {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    color: "#090909"
+                    border.color: window.line
+                    border.width: 1
+                    ColumnLayout {
+                        anchors.fill: parent
+                        anchors.margins: 10
+                        spacing: 7
+                        Text {
+                            Layout.fillWidth: true
+                            text: patternFinderDialog.selectedPattern()
+                                  ? patternFinderDialog.selectedPattern().kind.toUpperCase() + "  ·  " + patternFinderDialog.selectedPattern().signature
+                                  : "SELECT A PATTERN"
+                            color: window.taikoYellow
+                            font.bold: true
+                            font.pixelSize: 14
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            visible: patternFinderDialog.selectedPattern() !== null
+                            text: patternFinderDialog.selectedPattern()
+                                  ? Number(patternFinderDialog.selectedPattern().count || 0).toLocaleString(Qt.locale(), 'f', 0) + " total occurrences across "
+                                    + patternFinderDialog.selectedPattern().chart_count + " physical chart file(s) · "
+                                    + patternFinderDialog.selectedPattern().match_count + " course/path match(es)"
+                                  : "The full library pattern index is created by ANALYZE LIBRARY."
+                            color: window.textSecondary
+                            font.pixelSize: 10
+                            wrapMode: Text.WordWrap
+                        }
+                        Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: window.line }
+                        Text { text: "MATCHING CHART PATHS"; color: window.taikoYellow; font.bold: true; font.pixelSize: 10 }
+                        ListView {
+                            id: patternMatchesList
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            clip: true
+                            spacing: 6
+                            model: patternFinderDialog.selectedPattern() ? patternFinderDialog.selectedPattern().charts : []
+                            delegate: Rectangle {
+                                width: patternMatchesList.width
+                                height: matchColumn.implicitHeight + 16
+                                        color: "#151515"
+                                        border.color: window.line
+                                        border.width: 1
+                                        ColumnLayout {
+                                            id: matchColumn
+                                            anchors.fill: parent
+                                            anchors.margins: 8
+                                            spacing: 3
+                                            RowLayout {
+                                                Layout.fillWidth: true
+                                                Text {
+                                                    Layout.fillWidth: true
+                                                    text: modelData.title + (modelData.artist ? "  ·  " + modelData.artist : "")
+                                                    color: window.textBright
+                                                    font.bold: true
+                                                    font.pixelSize: 11
+                                                    elide: Text.ElideRight
+                                                }
+                                                Text {
+                                                    text: "× " + Number(modelData.count || 0).toLocaleString(Qt.locale(), 'f', 0)
+                                                    color: window.taikoYellow
+                                                    font.bold: true
+                                                    font.pixelSize: 11
+                                                }
+                                            }
+                                            Text {
+                                                Layout.fillWidth: true
+                                                text: String(modelData.course || "Unknown") + (modelData.level === null || modelData.level === undefined ? "" : "  LV " + modelData.level)
+                                                      + "  ·  " + modelData.scope
+                                                color: window.textSecondary
+                                                font.pixelSize: 9
+                                                wrapMode: Text.WordWrap
+                                            }
+                                            Text {
+                                                Layout.fillWidth: true
+                                                text: modelData.source_path
+                                                color: window.muted
+                                                font.pixelSize: 9
+                                                wrapMode: Text.WrapAnywhere
+                                            }
+                                            RowLayout {
+                                                Layout.fillWidth: true
+                                                Text {
+                                                    Layout.fillWidth: true
+                                                    text: "SAMPLE POSITIONS  " + (modelData.sample_occurrences || []).map(function(item) {
+                                                        return "M" + item.start_measure + " · S" + item.start_slot
+                                                    }).join("   ")
+                                                    color: window.textSecondary
+                                                    font.pixelSize: 9
+                                                    wrapMode: Text.WordWrap
+                                                }
+                                                FlatButton {
+                                                    text: "OPEN FOLDER"
+                                                    accent: window.blue
+                                                    quiet: true
+                                                    onClicked: bridge.openPatternChartFolder(modelData.source_path)
+                                                }
+                                            }
+                                        }
+                                    }
+                            }
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            visible: patternFinderDialog.selectedPattern() !== null && patternFinderDialog.selectedPattern().charts.length === 0
+                            text: "No chart-path matches are available for this signature."
+                            color: window.muted
+                            font.pixelSize: 10
+                        }
+                    }
+                }
+
+            Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: window.line }
+            Text {
+                Layout.fillWidth: true
+                text: {
+                    const summary = patternFinderDialog.indexData.summary || ({})
+                    const calibration = patternFinderDialog.indexData.density_calibration || ({})
+                    const density = calibration.enabled
+                        ? "DENSITY CUT-OFFS  LOW ≤ " + calibration.low_upper_nps + " NPS  ·  MEDIUM ≤ " + calibration.medium_upper_nps + " NPS  ·  HIGH ABOVE"
+                        : "DENSITY BANDS INACTIVE  ·  " + (calibration.reason || "Run whole-library analysis to calibrate the installed chart collection.")
+                    return summary.chart_files
+                        ? Number(summary.analyzed_files || 0).toLocaleString(Qt.locale(), 'f', 0) + " / " + Number(summary.chart_files || 0).toLocaleString(Qt.locale(), 'f', 0)
+                          + " physical files analyzed  ·  " + Number(summary.course_count || 0).toLocaleString(Qt.locale(), 'f', 0) + " courses  ·  " + density
+                        : density
+                }
+                color: window.muted
+                font.pixelSize: 9
+                wrapMode: Text.WordWrap
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                Text {
+                    Layout.fillWidth: true
+                    text: "Analysis is read-only. Every physical TJA copy remains a separate result; complete occurrence lists stay in the per-chart cache."
+                    color: window.muted
+                    font.pixelSize: 9
+                    wrapMode: Text.WordWrap
+                }
+                FlatButton { text: "DONE"; accent: window.taikoYellow; onClicked: patternFinderDialog.close() }
+            }
+        }
+        onOpened: refreshData()
+    }
+
+    Dialog {
         id: chartAnalysisDialog
         modal: true
         title: "CHART DNA"
@@ -1476,15 +1817,23 @@ ApplicationWindow {
                     FlatButton {
                         text: "BROWSE"
                         accent: window.blue
+                        enabled: !bridge.patternFinderBusy
                         ToolTip.text: "Choose the YataiDON Songs root folder"
                         onClicked: songsFolderDialog.open()
                     }
                     FlatButton {
                         text: bridge.isBusy ? "SCANNING…" : "↻ REFRESH"
-                        enabled: !bridge.isBusy
+                        enabled: !bridge.isBusy && !bridge.patternFinderBusy
                         accent: window.taikoRed
                         ToolTip.text: "Re-scan the complete Songs tree; unchanged TJA headers use the local cache"
                         onClicked: bridge.refreshLibrary()
+                    }
+                    FlatButton {
+                        text: "◎ PATTERN FINDER"
+                        accent: window.taikoYellow
+                        enabled: !bridge.isBusy && !bridge.patternFinderBusy
+                        ToolTip.text: "Search overlapping note patterns across the complete installed Songs library"
+                        onClicked: { patternFinderDialog.refreshData(); patternFinderDialog.open() }
                     }
                 }
             }
@@ -2382,6 +2731,7 @@ ApplicationWindow {
                 function onAudioSelectionRequested() { audioChoiceDialog.open() }
                 function onChartAnalysisRequested() { chartAnalysisDialog.refreshData(); chartAnalysisDialog.open() }
                 function onChartAnalysisChanged() { chartAnalysisDialog.refreshData() }
+                function onPatternFinderChanged() { patternFinderDialog.refreshData() }
                 function onBatchInputLoaded(text) { batchPasteArea.text = text }
                 function onBatchImportReady() { batchReviewDialog.open() }
                 function onBatchImportCompleted() { batchReviewDialog.close() }
