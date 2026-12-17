@@ -46,5 +46,12 @@ class PatternFinderLayoutUiContractTests(unittest.TestCase):
         self.assertIn("bridge.openPatternChartFolder(modelData.source_path)", self.qml)
 
 
+    def test_pattern_finder_has_only_one_matching_chart_panel(self):
+        start = self.qml.index("// SPRINT8_PATTERN_FINDER_LAYOUT_VERSION = 1")
+        end = self.qml.index("onOpened: { chooseDefaultScope(); refreshData() }", start)
+        dialog_body = self.qml[start:end]
+        self.assertEqual(dialog_body.count('text: "MATCHING CHART PATHS · "'), 1)
+        self.assertNotIn("height: matchColumn.implicitHeight + 16", dialog_body)
+
 if __name__ == "__main__":
     unittest.main()
