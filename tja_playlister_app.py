@@ -25,7 +25,8 @@ from PySide6.QtGui import QDesktopServices
 
 from tja_playlister_catalog import CatalogScanner, DEFAULT_SONGS_ROOT
 from tja_playlister_chart_dna import analyze_chart_paths, iter_analyzed_chart_paths
-from tja_playlister_pattern_finder import analyze_library_patterns
+from tja_playlister_pattern_finder import analyze_library_patterns, resolve_pattern_scope_paths
+# SPRINT6_PATTERN_SCOPE_VERSION = 1
 from tja_playlister_batch import match_batch_titles, parse_batch_titles
 from tja_playlister_logic import (
     CATEGORY_OPTIONS, OTHER_CATEGORY, catalog_sort_key, move_list_item, normalize_search_query,
@@ -185,6 +186,7 @@ class PlaylistSongModel(QAbstractListModel):
     PathRole = TitleRole + 4
     AvailableRole = TitleRole + 5
     DuplicateCountRole = TitleRole + 6
+    SelectedRole = TitleRole + 7
 
     def __init__(self, parent: QObject | None = None):
         super().__init__(parent)
@@ -197,6 +199,7 @@ class PlaylistSongModel(QAbstractListModel):
             self.PathRole: b"path",
             self.AvailableRole: b"available",
             self.DuplicateCountRole: b"duplicateCount",
+            self.SelectedRole: b"selected",
         }
 
     def roleNames(self):  # noqa: N802 - Qt API
@@ -217,6 +220,7 @@ class PlaylistSongModel(QAbstractListModel):
             self.PathRole: "path",
             self.AvailableRole: "available",
             self.DuplicateCountRole: "duplicate_count",
+            self.SelectedRole: "selected",
         }
         key = mapping.get(int(role))
         return row.get(key) if key else None
@@ -225,6 +229,37 @@ class PlaylistSongModel(QAbstractListModel):
         self.beginResetModel()
         self.rows = rows
         self.endResetModel()
+
+    def set_selected(self, row_index: int, selected: bool) -> bool:
+        row_index = int(row_index)
+        if not (0 <= row_index < len(self.rows)):
+            return False
+        row = self.rows[row_index]
+        selected = bool(selected) and bool(row.get("available"))
+        if bool(row.get("selected")) == selected:
+            return False
+        row["selected"] = selected
+        index = self.index(row_index, 0)
+        self.dataChanged.emit(index, index, [self.SelectedRole])
+        return True
+
+    def set_all_selected(self, selected: bool) -> int:
+        changed = 0
+        for row in self.rows:
+            wanted = bool(selected) and bool(row.get("available"))
+            if bool(row.get("selected")) == wanted:
+                continue
+            row["selected"] = wanted
+            changed += 1
+        if changed and self.rows:
+            self.dataChanged.emit(
+                self.index(0, 0), self.index(len(self.rows) - 1, 0), [self.SelectedRole]
+            )
+        return changed
+
+    @property
+    def selected_count(self) -> int:
+        return sum(bool(row.get("selected")) for row in self.rows)
 
     def move_row(self, source_index: int, target_index: int) -> bool:
         count = len(self.rows)
@@ -241,7 +276,6 @@ class PlaylistSongModel(QAbstractListModel):
         move_list_item(self.rows, source_index, target_index)
         self.endMoveRows()
         return True
-
 
 
 class BatchReviewModel(QAbstractListModel):
@@ -501,11 +535,22 @@ class PatternFinderWorker(QObject):
     failed = Signal(str)
     progress = Signal(int, int, str)
 
-    def __init__(self, paths: list[str], songs_root: Path, analysis_dir: Path):
+    def __init__(
+        self,
+        paths: list[str],
+        songs_root: Path,
+        analysis_dir: Path,
+        scope_label: str,
+        persist_calibration: bool,
+        logical_song_count: int,
+    ):
         super().__init__()
         self.paths = list(paths)
         self.songs_root = Path(songs_root)
         self.analysis_dir = Path(analysis_dir)
+        self.scope_label = str(scope_label)
+        self.persist_calibration = bool(persist_calibration)
+        self.logical_song_count = int(logical_song_count)
 
     @Slot()
     def run(self):
@@ -516,6 +561,9 @@ class PatternFinderWorker(QObject):
                 self.analysis_dir,
                 iter_analyzed_chart_paths,
                 progress_callback=self.progress.emit,
+                persist_calibration=self.persist_calibration,
+                scope_label=self.scope_label,
+                logical_song_count=self.logical_song_count,
             )
             self.finished.emit(result)
         except Exception as exc:
@@ -529,6 +577,7 @@ class TJAPlaylisterBridge(QObject):
     songCountChanged = Signal()
     playlistNamesChanged = Signal()
     playlistChanged = Signal()
+    playlistSelectionChanged = Signal()
     playlistArrangeChanged = Signal()
     busyChanged = Signal()
     filtersChanged = Signal()
@@ -606,6 +655,7 @@ class TJAPlaylisterBridge(QObject):
         self._pattern_finder_error = ""
         self._pattern_finder_progress = 0
         self._pattern_finder_progress_total = 0
+        self._pattern_finder_scope_label = "No scope selected"
         self._load_saved_playlists()
 
     def _load_settings(self) -> None:
@@ -689,6 +739,10 @@ class TJAPlaylisterBridge(QObject):
     @Property(int, notify=selectionChanged)
     def selectedCount(self) -> int:  # noqa: N802 - QML API
         return self._selected_count
+
+    @Property(int, notify=playlistSelectionChanged)
+    def playlistSelectedCount(self) -> int:  # noqa: N802 - QML API
+        return self.playlist_model.selected_count
 
     @Property(bool, notify=dirtyChanged)
     def isDirty(self) -> bool:  # noqa: N802 - QML API
@@ -843,6 +897,7 @@ class TJAPlaylisterBridge(QObject):
         ]
         self._dirty = False
         self.dirtyChanged.emit()
+        self._playlist_rows = []  # Selection belongs to the playlist currently being edited.
         self._sync_playlist_model()
 
     def _catalog_identity_map(self) -> dict[tuple[str, str, str], dict]:
@@ -853,24 +908,51 @@ class TJAPlaylisterBridge(QObject):
 
     def _sync_playlist_model(self) -> None:
         catalog = self._catalog_identity_map()
+        selected_identities = {
+            str(row.get("identity") or "")
+            for row in self._playlist_rows
+            if row.get("selected") and row.get("identity")
+        }
         rows = []
         for entry in self._current_entries:
             key = (entry["hash"], entry["title"], entry["subtitle"])
             song = catalog.get(key)
+            identity = song.get("identity") if song else ""
             rows.append({
                 "hash": entry["hash"],
                 "title": entry["title"],
                 "subtitle": entry["subtitle"],
-                "identity": song.get("identity") if song else "",
+                "identity": identity,
                 "path": song.get("path") if song else "",
                 "wave": song.get("wave", "") if song else "",
                 "available": bool(song),
                 "duplicate_count": song.get("duplicate_count", 1) if song else 0,
+                "selected": bool(identity and identity in selected_identities),
             })
         # Keep one shared row list: PlaylistSongModel.move_row() mutates this
         # same object, so _playlist_rows must never be moved independently.
         self._playlist_rows = rows
         self.playlist_model.setRows(rows)
+        self.playlistSelectionChanged.emit()
+
+    def _set_playlist_song_selected(self, index: int, selected: bool) -> None:
+        if self.playlist_model.set_selected(index, selected):
+            self.playlistSelectionChanged.emit()
+
+    @Slot(int, bool)
+    def setPlaylistSongSelected(self, index: int, selected: bool):  # noqa: N802 - QML API
+        self._set_playlist_song_selected(index, selected)
+
+    @Slot()
+    def selectAllPlaylistSongs(self):  # noqa: N802 - QML API
+        self.playlist_model.set_all_selected(True)
+        self.playlistSelectionChanged.emit()
+        self._set_status(f"Selected {self.playlist_model.selected_count:,} available playlist track(s).")
+
+    @Slot()
+    def clearPlaylistSongSelection(self):  # noqa: N802 - QML API
+        self.playlist_model.set_all_selected(False)
+        self.playlistSelectionChanged.emit()
 
     def _update_filter_options(self, result: dict) -> None:
         self._platform_options = ["All platforms"] + list(result.get("platforms", []))
@@ -1223,43 +1305,50 @@ class TJAPlaylisterBridge(QObject):
         self._chart_analysis_worker = None
         self._chart_analysis_thread = None
 
-    @Slot()
-    def analyzeEntireLibrary(self):  # noqa: N802 - QML API
+    @Slot(str)
+    def runPatternFinder(self, scope: str):  # noqa: N802 - QML API
         if self._pattern_finder_busy or self._chart_analysis_busy:
             self._set_status("A CHART DNA analysis is already running.")
             return
         if self._busy:
-            self._set_status("Wait for the Songs catalog scan to finish before analyzing the library.")
+            self._set_status("Wait for the Songs catalog scan to finish before running Pattern Finder.")
             return
         if not self._songs_root.is_dir():
             self._warn("SONGS FOLDER NOT FOUND", f"The configured Songs folder does not exist: {self._songs_root}")
             return
 
-        paths: list[str] = []
-        seen: set[str] = set()
-        for row in self._catalog_rows:
-            raw_paths = row.get("paths") or [row.get("path")]
-            for raw_path in raw_paths:
-                if not raw_path:
-                    continue
-                candidate = Path(str(raw_path)).expanduser()
-                if candidate.suffix.casefold() != ".tja":
-                    continue
-                key = os.path.normcase(os.path.abspath(str(candidate))).casefold()
-                if key not in seen:
-                    seen.add(key)
-                    paths.append(str(candidate))
-        paths.sort(key=str.casefold)
+        try:
+            selection = resolve_pattern_scope_paths(
+                self._catalog_rows,
+                self._playlist_rows,
+                str(scope or ""),
+            )
+        except ValueError as exc:
+            self._warn("INVALID PATTERN FINDER SCOPE", str(exc))
+            return
+        paths = list(selection["paths"])
         if not paths:
-            self._warn("NO TJA CHARTS FOUND", "Refresh the Songs catalog and confirm that the configured folder contains .tja files.")
+            label = selection.get("scope_label") or "Selected scope"
+            unavailable = int(selection.get("unavailable_song_count") or 0)
+            suffix = f" {unavailable:,} playlist track(s) are unavailable." if unavailable else ""
+            self._warn(
+                "NO CHARTS IN SELECTED SCOPE",
+                f"{label} contains no available physical TJA files.{suffix} Select playlist tracks, choose a populated playlist, or explicitly choose the entire library.",
+            )
             return
 
+        scope_label = str(selection["scope_label"])
+        persist_calibration = str(scope) == "library"
+        logical_song_count = int(selection["logical_song_count"])
+        self._pattern_finder_scope_label = scope_label
         self._pattern_finder_busy = True
         self._pattern_finder_json = "{}"
         self._pattern_finder_error = ""
         self._pattern_finder_progress = 0
         self._pattern_finder_progress_total = len(paths)
-        self._pattern_finder_status = f"Preparing whole-library analysis for {len(paths):,} physical TJA files…"
+        self._pattern_finder_status = (
+            f"Preparing {scope_label.lower()} analysis for {len(paths):,} physical TJA file(s)…"
+        )
         self.patternFinderChanged.emit()
 
         thread = QThread(self)
@@ -1267,6 +1356,9 @@ class TJAPlaylisterBridge(QObject):
             paths,
             self._songs_root,
             Path(__file__).resolve().parent / "tja_analysis",
+            scope_label,
+            persist_calibration,
+            logical_song_count,
         )
         worker.moveToThread(thread)
         thread.started.connect(worker.run)
@@ -1283,11 +1375,15 @@ class TJAPlaylisterBridge(QObject):
         self._pattern_finder_worker = worker
         thread.start()
 
+    @Slot()
+    def analyzeEntireLibrary(self):  # noqa: N802 - compatibility with earlier QML callers
+        self.runPatternFinder("library")
+
     @Slot(int, int, str)
     def _on_pattern_finder_progress(self, current: int, total: int, source_path: str) -> None:
         self._pattern_finder_progress = int(current)
         self._pattern_finder_progress_total = int(total)
-        self._pattern_finder_status = f"Analyzing library {current:,} of {total:,}: {Path(source_path).name}"
+        self._pattern_finder_status = f"Analyzing {self._pattern_finder_scope_label.lower()} {current:,} of {total:,}: {Path(source_path).name}"
         self.patternFinderChanged.emit()
 
     @Slot(dict)
@@ -1298,22 +1394,29 @@ class TJAPlaylisterBridge(QObject):
         analyzed = int(summary.get("analyzed_files") or 0)
         errors = int(summary.get("error_files") or 0)
         calibration = result.get("density_calibration") or {}
+        persisted = bool(result.get("density_calibration_persisted"))
         density_status = (
-            f"Density bands calibrated at {calibration.get('low_upper_nps'):.2f} / {calibration.get('medium_upper_nps'):.2f} NPS."
-            if calibration.get("enabled") else "Density bands not activated: " + str(calibration.get("reason") or "insufficient samples.")
+            f"Density bands at {calibration.get('low_upper_nps'):.2f} / {calibration.get('medium_upper_nps'):.2f} NPS"
+            if calibration.get("enabled") else "Density profile unavailable: " + str(calibration.get("reason") or "insufficient samples")
         )
+        if not persisted:
+            density_status += " (scope preview only; saved library cut-offs unchanged)"
         self._pattern_finder_status = (
+            f"{summary.get('scope_label') or self._pattern_finder_scope_label}: "
             f"{analyzed:,} physical chart(s) indexed; {summary.get('pattern_count', 0):,} pattern signatures; "
-            f"{errors:,} error(s). {density_status}"
+            f"{errors:,} error(s). {density_status}."
         )
         self.patternFinderChanged.emit()
-        self._set_status("Whole-library CHART DNA analysis ready." if not errors else "Whole-library CHART DNA analysis completed with file errors.")
+        self._set_status(
+            f"{self._pattern_finder_scope_label} Pattern Finder ready."
+            if not errors else f"{self._pattern_finder_scope_label} Pattern Finder completed with file errors."
+        )
 
     @Slot(str)
     def _on_pattern_finder_failed(self, message: str) -> None:
         self._pattern_finder_error = str(message)
         self._pattern_finder_busy = False
-        self._pattern_finder_status = "Whole-library analysis failed."
+        self._pattern_finder_status = f"{self._pattern_finder_scope_label} analysis failed."
         self.patternFinderChanged.emit()
         self._set_status("Pattern Finder analysis failed.")
 

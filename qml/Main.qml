@@ -185,16 +185,41 @@ ApplicationWindow {
     }
 
 
+    // SPRINT6_PATTERN_SCOPE_VERSION = 1
     Dialog {
         id: patternFinderDialog
         modal: true
-        title: "PATTERN FINDER · FULL LIBRARY"
+        title: "PATTERN FINDER"
         anchors.centerIn: parent
-        width: Math.min(1160, window.width - 44)
-        height: Math.min(830, window.height - 44)
+        width: Math.min(1050, window.width - 36)
+        height: Math.min(660, window.height - 64)
+        padding: 8
         property var indexData: ({})
         property string selectedPatternKey: ""
         property int kindIndex: 0
+        property int scopeIndex: 0
+
+        function scopeCode() {
+            return ["playlist_selected", "playlist_all", "catalog_selected", "library"][scopeIndex] || "playlist_selected"
+        }
+
+        function chooseDefaultScope() {
+            if (bridge.playlistSelectedCount > 0)
+                scopeIndex = 0
+            else if (playlistList.count > 0)
+                scopeIndex = 1
+            else if (bridge.selectedCount > 0)
+                scopeIndex = 2
+            else
+                scopeIndex = 0
+        }
+
+        function scopeHasTracks() {
+            if (scopeIndex === 0) return bridge.playlistSelectedCount > 0
+            if (scopeIndex === 1) return playlistList.count > 0
+            if (scopeIndex === 2) return bridge.selectedCount > 0
+            return bridge.songCount > 0
+        }
 
         function patternKey(item) {
             return String(item.kind || "") + "|" + String(item.signature || "")
@@ -232,9 +257,16 @@ ApplicationWindow {
 
         background: Rectangle { color: "#050505"; border.color: window.taikoYellow; border.width: 1; radius: 0 }
 
-        contentItem: ColumnLayout {
+        contentItem: ScrollView {
+            id: patternFinderScroll
             anchors.fill: parent
-            spacing: 9
+            clip: true
+            contentWidth: availableWidth
+            ScrollBar.vertical.policy: ScrollBar.AsNeeded
+
+            ColumnLayout {
+                width: patternFinderScroll.availableWidth
+                spacing: 9
 
             RowLayout {
                 Layout.fillWidth: true
@@ -247,11 +279,37 @@ ApplicationWindow {
                     font.letterSpacing: 1
                 }
                 FlatButton {
-                    text: bridge.patternFinderBusy ? "ANALYZING…" : "ANALYZE LIBRARY"
+                    text: bridge.patternFinderBusy ? "ANALYZING…" : (patternFinderDialog.scopeIndex === 3 ? "ANALYZE FULL LIBRARY" : "RUN FOCUSED ANALYSIS")
                     accent: window.taikoYellow
-                    enabled: !bridge.patternFinderBusy && !bridge.chartAnalysisBusy && !bridge.isBusy
-                    ToolTip.text: "Analyze every physical TJA file in the current Songs catalog; unchanged charts reuse their cached JSON"
-                    onClicked: bridge.analyzeEntireLibrary()
+                    enabled: !bridge.patternFinderBusy && !bridge.chartAnalysisBusy && !bridge.isBusy && patternFinderDialog.scopeHasTracks()
+                    ToolTip.text: "Analyze only the selected scope. Full-library analysis is an explicit choice; unchanged files reuse their cached JSON."
+                    onClicked: bridge.runPatternFinder(patternFinderDialog.scopeCode())
+                }
+            }
+
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+                Text { text: "SCAN SCOPE"; color: window.taikoYellow; font.bold: true; font.pixelSize: 10 }
+                ComboBox {
+                    id: patternScopeCombo
+                    Layout.fillWidth: true
+                    model: [
+                        "SELECTED PLAYLIST TRACKS · " + bridge.playlistSelectedCount,
+                        "CURRENT PLAYLIST · " + playlistList.count,
+                        "SELECTED CATALOG TRACKS · " + bridge.selectedCount,
+                        "ENTIRE LIBRARY · " + bridge.songCount
+                    ]
+                    currentIndex: patternFinderDialog.scopeIndex
+                    enabled: !bridge.patternFinderBusy
+                    onActivated: function(index) { patternFinderDialog.scopeIndex = index }
+                }
+                Text {
+                    text: patternFinderDialog.scopeIndex === 3 ? "Full scan" : "Focused scan"
+                    color: patternFinderDialog.scopeIndex === 3 ? window.taikoRed : window.blue
+                    font.pixelSize: 9
+                    font.bold: true
                 }
             }
 
@@ -316,7 +374,8 @@ ApplicationWindow {
 
             RowLayout {
                 Layout.fillWidth: true
-                Layout.fillHeight: true
+                Layout.preferredHeight: Math.min(360, Math.max(240, window.height * 0.43))
+                Layout.minimumHeight: 240
                 spacing: 10
 
                 Rectangle {
@@ -370,7 +429,7 @@ ApplicationWindow {
                         Text {
                             Layout.fillWidth: true
                             visible: patternFinderDialog.visiblePatterns().length === 0
-                            text: bridge.patternFinderBusy ? "Building the pattern index…" : "No signatures match this filter. Run ANALYZE LIBRARY first."
+                            text: bridge.patternFinderBusy ? "Building the pattern index…" : "No signatures match this filter. Choose a scan scope and run analysis."
                             color: window.muted
                             wrapMode: Text.WordWrap
                             font.pixelSize: 10
@@ -499,13 +558,17 @@ ApplicationWindow {
                 text: {
                     const summary = patternFinderDialog.indexData.summary || ({})
                     const calibration = patternFinderDialog.indexData.density_calibration || ({})
+                    const persisted = patternFinderDialog.indexData.density_calibration_persisted === true
                     const density = calibration.enabled
-                        ? "DENSITY CUT-OFFS  LOW ≤ " + calibration.low_upper_nps + " NPS  ·  MEDIUM ≤ " + calibration.medium_upper_nps + " NPS  ·  HIGH ABOVE"
-                        : "DENSITY BANDS INACTIVE  ·  " + (calibration.reason || "Run whole-library analysis to calibrate the installed chart collection.")
+                        ? (persisted ? "LIBRARY CUT-OFFS  LOW ≤ " : "SCOPE PREVIEW ONLY  LOW ≤ ") + calibration.low_upper_nps
+                          + " NPS  ·  MEDIUM ≤ " + calibration.medium_upper_nps + " NPS  ·  HIGH ABOVE"
+                        : "DENSITY BANDS INACTIVE  ·  " + (calibration.reason || "Not enough distinct density samples.")
                     return summary.chart_files
-                        ? Number(summary.analyzed_files || 0).toLocaleString(Qt.locale(), 'f', 0) + " / " + Number(summary.chart_files || 0).toLocaleString(Qt.locale(), 'f', 0)
+                        ? (summary.scope_label || "Selected scope") + "  ·  "
+                          + Number(summary.logical_song_count || 0).toLocaleString(Qt.locale(), 'f', 0) + " logical track(s)  ·  "
+                          + Number(summary.analyzed_files || 0).toLocaleString(Qt.locale(), 'f', 0) + " / " + Number(summary.chart_files || 0).toLocaleString(Qt.locale(), 'f', 0)
                           + " physical files analyzed  ·  " + Number(summary.course_count || 0).toLocaleString(Qt.locale(), 'f', 0) + " courses  ·  " + density
-                        : density
+                        : "Choose a scan scope. The full library is never scanned unless you explicitly choose it."
                 }
                 color: window.muted
                 font.pixelSize: 9
@@ -515,15 +578,16 @@ ApplicationWindow {
                 Layout.fillWidth: true
                 Text {
                     Layout.fillWidth: true
-                    text: "Analysis is read-only. Every physical TJA copy remains a separate result; complete occurrence lists stay in the per-chart cache."
+                    text: "Only the chosen scope is analyzed. Playlist/catalog selections do not change playlist order; focused density profiles never overwrite saved library cut-offs."
                     color: window.muted
                     font.pixelSize: 9
                     wrapMode: Text.WordWrap
                 }
                 FlatButton { text: "DONE"; accent: window.taikoYellow; onClicked: patternFinderDialog.close() }
             }
+            }
         }
-        onOpened: refreshData()
+        onOpened: { chooseDefaultScope(); refreshData() }
     }
 
     Dialog {
@@ -2439,6 +2503,21 @@ ApplicationWindow {
                             }
                         }
 
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 6
+                            Text {
+                                Layout.fillWidth: true
+                                text: bridge.playlistSelectedCount.toLocaleString(Qt.locale(), 'f', 0) + " SELECTED · PATTERN SCAN"
+                                color: window.taikoYellow
+                                font.pixelSize: 9
+                                font.bold: true
+                            }
+                            FlatButton { text: "SELECT ALL"; accent: window.taikoYellow; quiet: true; enabled: playlistList.count > 0; onClicked: bridge.selectAllPlaylistSongs() }
+                            FlatButton { text: "CLEAR"; accent: window.line; quiet: true; enabled: bridge.playlistSelectedCount > 0; onClicked: bridge.clearPlaylistSongSelection() }
+                            FlatButton { text: "PATTERN FINDER"; accent: window.blue; enabled: playlistList.count > 0 || bridge.selectedCount > 0; onClicked: patternFinderDialog.open() }
+                        }
+
                         Rectangle {
                             id: playlistFrame
                             Layout.fillWidth: true
@@ -2594,6 +2673,19 @@ ApplicationWindow {
                                                 ToolTip.text: "Drag to change playlist order"
                                                 ToolTip.visible: containsMouse
                                             }
+                                        }
+                                        Rectangle {
+                                            Layout.preferredWidth: 22
+                                            Layout.preferredHeight: 22
+                                            color: model.selected ? "#3B3020" : "#101010"
+                                            border.color: model.selected ? window.taikoYellow : window.line
+                                            border.width: 1
+                                            Text { anchors.centerIn: parent; text: model.selected ? "✓" : ""; color: window.taikoYellow; font.pixelSize: 14; font.bold: true }
+                                            TapHandler {
+                                                acceptedButtons: Qt.LeftButton
+                                                onTapped: bridge.setPlaylistSongSelected(index, !model.selected)
+                                            }
+                                            ToolTip.text: "Select this playlist track for a focused Pattern Finder scan"
                                         }
                                         Text { text: (index + 1).toString().padStart(2, "0"); color: window.taikoRed; font.pixelSize: Math.round(11 * window.baseFontScale); font.bold: true; Layout.preferredWidth: 24 }
                                         ColumnLayout {

@@ -358,14 +358,94 @@ def build_pattern_finder_index(results: Iterable[Mapping[str, Any]]) -> dict[str
     }
 
 
+SPRINT6_PATTERN_SCOPE_VERSION = 1
+
+
+def resolve_pattern_scope_paths(
+    catalog_rows: list[Mapping[str, Any]],
+    playlist_rows: list[Mapping[str, Any]],
+    scope: str,
+) -> dict[str, Any]:
+    """Resolve a deliberate Pattern Finder scope to physical TJA paths.
+
+    Logical playlist/catalog tracks expand to physical TJA copies. Copies remain
+    independent analysis records, while repeated physical paths are de-duplicated.
+    """
+    labels = {
+        "playlist_selected": "Selected playlist tracks",
+        "playlist_all": "Current playlist",
+        "catalog_selected": "Selected catalog tracks",
+        "library": "Entire library",
+    }
+    if scope not in labels:
+        raise ValueError(f"Unknown Pattern Finder scope: {scope!r}")
+
+    by_identity = {
+        str(row.get("identity") or ""): row
+        for row in catalog_rows
+        if str(row.get("identity") or "")
+    }
+    if scope == "library":
+        selected_rows = list(catalog_rows)
+    elif scope == "catalog_selected":
+        selected_rows = [row for row in catalog_rows if row.get("selected")]
+    elif scope == "playlist_all":
+        selected_rows = list(playlist_rows)
+    else:
+        selected_rows = [row for row in playlist_rows if row.get("selected")]
+
+    paths: list[str] = []
+    seen: set[str] = set()
+    unavailable = 0
+    logical_song_count = 0
+    for selected in selected_rows:
+        row: Mapping[str, Any] | None = selected
+        if scope in {"playlist_selected", "playlist_all"}:
+            identity = str(selected.get("identity") or "")
+            row = by_identity.get(identity) if identity else None
+            if row is None:
+                unavailable += 1
+                continue
+        logical_song_count += 1
+        raw_paths = row.get("paths") or [row.get("path")]
+        for raw_path in raw_paths:
+            if not raw_path:
+                continue
+            candidate = Path(str(raw_path)).expanduser()
+            if candidate.suffix.casefold() != ".tja":
+                continue
+            key = os.path.normcase(os.path.abspath(str(candidate))).casefold()
+            if key not in seen:
+                seen.add(key)
+                paths.append(str(candidate))
+
+    paths.sort(key=str.casefold)
+    return {
+        "scope": scope,
+        "scope_label": labels[scope],
+        "logical_song_count": logical_song_count,
+        "unavailable_song_count": unavailable,
+        "paths": paths,
+    }
+
+
 def analyze_library_patterns(
     paths: Iterable[str | Path],
     songs_root: str | Path,
     analysis_dir: str | Path,
     analysis_iterator: Any,
     progress_callback: Any = None,
+    *,
+    persist_calibration: bool = True,
+    scope_label: str = "Entire library",
+    logical_song_count: int | None = None,
 ) -> dict[str, Any]:
-    """Run or reuse per-chart analysis, then persist density calibration."""
+    """Analyze a caller-selected scope and optionally persist library cut-offs.
+
+    Focused scans calculate a temporary density profile for their own results,
+    but never overwrite the installed library's calibration file. This keeps
+    chart tags stable when a user examines a small selection or one playlist.
+    """
     results = analysis_iterator(
         paths,
         songs_root,
@@ -373,19 +453,29 @@ def analyze_library_patterns(
         progress_callback=progress_callback,
     )
     index = build_pattern_finder_index(results)
-    calibration_path = save_density_calibration(
-        analysis_dir, songs_root, index["density_calibration"]
+    index["summary"]["scope_label"] = str(scope_label)
+    index["summary"]["logical_song_count"] = (
+        int(logical_song_count) if logical_song_count is not None else None
     )
-    index["density_calibration_file"] = calibration_path.name
+    index["density_calibration_persisted"] = bool(persist_calibration)
+    if persist_calibration:
+        calibration_path = save_density_calibration(
+            analysis_dir, songs_root, index["density_calibration"]
+        )
+        index["density_calibration_file"] = calibration_path.name
+    else:
+        index["density_calibration_file"] = ""
     return index
 
 
 __all__ = [
     "INDEX_SCHEMA_VERSION",
     "DENSITY_CALIBRATION_VERSION",
+    "SPRINT6_PATTERN_SCOPE_VERSION",
     "build_pattern_finder_index",
     "calibrate_library_density",
     "save_density_calibration",
     "load_density_calibration",
+    "resolve_pattern_scope_paths",
     "analyze_library_patterns",
 ]

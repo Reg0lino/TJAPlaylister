@@ -13,8 +13,8 @@ class PatternFinderUiContractTests(unittest.TestCase):
 
     def test_library_analysis_is_available_from_the_main_header(self):
         self.assertIn('text: "◎ PATTERN FINDER"', self.qml)
-        self.assertIn("onClicked: bridge.analyzeEntireLibrary()", self.qml)
-        self.assertIn("def analyzeEntireLibrary(self)", self.app)
+        self.assertIn("onClicked: bridge.runPatternFinder(patternFinderDialog.scopeCode())", self.qml)
+        self.assertIn("def runPatternFinder(self, scope: str)", self.app)
 
     def test_pattern_finder_supports_triples_quads_and_signature_filtering(self):
         self.assertIn('model: ["TRIPLES", "QUADS", "ALL"]', self.qml)
