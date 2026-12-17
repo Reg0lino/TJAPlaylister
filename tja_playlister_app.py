@@ -1357,8 +1357,8 @@ class TJAPlaylisterBridge(QObject):
             self._songs_root,
             Path(__file__).resolve().parent / "tja_analysis",
             scope_label,
-            persist_calibration,
-            logical_song_count,
+            persist_calibration=persist_calibration,
+            logical_song_count=logical_song_count,
         )
         worker.moveToThread(thread)
         thread.started.connect(worker.run)
