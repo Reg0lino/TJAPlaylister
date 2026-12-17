@@ -9,49 +9,46 @@ class PatternFinderLayoutUiContractTests(unittest.TestCase):
     def setUpClass(cls):
         root = Path(__file__).resolve().parents[1]
         cls.qml = (root / "qml" / "Main.qml").read_text(encoding="utf-8")
+        start = cls.qml.index("// CHART_DNA_UI_REDESIGN_VERSION = 1")
+        end = cls.qml.index('id: patternFinderCloseConfirm', start)
+        cls.dialog = cls.qml[start:end]
 
-    def test_pattern_finder_uses_safe_responsive_window_margins(self):
-        self.assertIn("width: Math.min(1240, window.width - 96)", self.qml)
-        self.assertIn("height: Math.min(900, window.height - 48)", self.qml)
-        self.assertIn("padding: 14", self.qml)
+    def test_pattern_finder_uses_fixed_responsive_dialog_without_native_title_header(self):
+        self.assertIn('title: ""', self.dialog)
+        self.assertIn("width: Math.min(1320, window.width - 80)", self.dialog)
+        self.assertIn("height: Math.min(820, window.height - 90)", self.dialog)
+        self.assertIn("contentItem: ColumnLayout", self.dialog)
+        self.assertNotIn("contentItem: ScrollView", self.dialog)
+        self.assertNotIn("patternFinderScroll", self.dialog)
 
-    def test_pattern_finder_disables_horizontal_scrolling(self):
-        start = self.qml.index("id: patternFinderScroll")
-        end = self.qml.index("id: patternFinderBody", start)
-        scroll_block = self.qml[start:end]
-        self.assertIn("ScrollBar.horizontal.policy: ScrollBar.AlwaysOff", scroll_block)
-        self.assertIn("contentWidth: availableWidth", scroll_block)
+    def test_two_work_areas_are_side_by_side_and_scroll_independently(self):
+        self.assertIn("RowLayout {\n                id: patternFinderBody", self.dialog)
+        self.assertIn("id: patternFinderList", self.dialog)
+        self.assertIn("id: patternMatchesList", self.dialog)
+        self.assertEqual(self.dialog.count("ScrollBar.vertical: ScrollBar"), 2)
+        self.assertNotIn("ScrollView {", self.dialog)
 
-    def test_pattern_panels_stack_vertically_at_full_width(self):
-        start = self.qml.index("id: patternFinderBody")
-        end = self.qml.index('text: "Only the chosen scope is analyzed.', start)
-        body = self.qml[start:end]
-        self.assertIn("ColumnLayout {", body)
-        self.assertIn('text: "PATTERN SIGNATURES"', body)
-        self.assertIn('text: "MATCHING CHART PATHS · "', body)
-        self.assertNotIn("Layout.minimumWidth: 250", body)
-        self.assertNotIn("Layout.preferredWidth: 315", body)
+    def test_header_and_footer_remain_fixed_and_readable(self):
+        self.assertIn('text: "PATTERN FINDER"', self.dialog)
+        self.assertIn('text: "DONE"', self.dialog)
+        self.assertIn("Focused scans never overwrite", self.dialog)
+        self.assertIn("Math.round(13 * window.baseFontScale)", self.dialog)
+        self.assertIn("Math.round(17 * window.baseFontScale)", self.dialog)
 
-    def test_pattern_finder_typography_is_zoom_aware_and_readable(self):
-        start = self.qml.index("id: patternFinderBody")
-        end = self.qml.index('text: "Only the chosen scope is analyzed.', start)
-        body = self.qml[start:end]
-        for size in ("14", "13", "12", "11"):
-            self.assertIn(f"Math.round({size} * window.baseFontScale)", body)
+    def test_running_scan_close_routes_through_confirmation(self):
+        self.assertIn("closePolicy: Popup.NoAutoClose", self.dialog)
+        self.assertIn("function requestClose()", self.dialog)
+        self.assertIn("patternFinderCloseConfirm.open()", self.dialog)
+        self.assertIn("Overlay.modal: Rectangle", self.dialog)
+        self.assertIn("patternFinderDialog.requestClose()", self.dialog)
 
-    def test_existing_pattern_search_and_playlist_actions_are_preserved(self):
-        self.assertIn('model: ["TRIPLES", "QUADS", "ALL"]', self.qml)
-        self.assertIn("bridge.runPatternFinder(patternFinderDialog.scopeCode())", self.qml)
-        self.assertIn("bridge.addPatternFinderMatches(JSON.stringify(patternFinderDialog.selectedMatchPaths))", self.qml)
-        self.assertIn("bridge.openPatternChartFolder(modelData.source_path)", self.qml)
+    def test_existing_analysis_search_and_playlist_actions_are_preserved(self):
+        self.assertIn('model: ["TRIPLES", "QUADS", "ALL"]', self.dialog)
+        self.assertIn("bridge.runPatternFinder(patternFinderDialog.scopeCode())", self.dialog)
+        self.assertIn("bridge.addPatternFinderMatches(JSON.stringify(patternFinderDialog.selectedMatchPaths))", self.dialog)
+        self.assertIn("bridge.openPatternChartFolder(modelData.source_path)", self.dialog)
+        self.assertIn("patternFinderDialog.selectAllVisibleMatches()", self.dialog)
 
-
-    def test_pattern_finder_has_only_one_matching_chart_panel(self):
-        start = self.qml.index("// SPRINT8_PATTERN_FINDER_LAYOUT_VERSION = 1")
-        end = self.qml.index("onOpened: { chooseDefaultScope(); refreshData() }", start)
-        dialog_body = self.qml[start:end]
-        self.assertEqual(dialog_body.count('text: "MATCHING CHART PATHS · "'), 1)
-        self.assertNotIn("height: matchColumn.implicitHeight + 16", dialog_body)
 
 if __name__ == "__main__":
     unittest.main()

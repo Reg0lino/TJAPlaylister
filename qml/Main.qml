@@ -187,22 +187,22 @@ ApplicationWindow {
 
 
     // SPRINT6_PATTERN_SCOPE_VERSION = 1
+    // CHART_DNA_UI_REDESIGN_VERSION = 1
     Dialog {
         id: patternFinderDialog
         modal: true
-        title: "PATTERN FINDER"
+        title: ""
         anchors.centerIn: parent
-        width: Math.min(1240, window.width - 96)
-        height: Math.min(900, window.height - 48)
-        padding: 14
-        // SPRINT8_PATTERN_FINDER_LAYOUT_VERSION = 1
+        width: Math.min(1320, window.width - 80)
+        height: Math.min(820, window.height - 90)
+        padding: 16
+        closePolicy: Popup.NoAutoClose
+
         property var indexData: ({})
         property string selectedPatternKey: ""
         property int kindIndex: 0
         property int scopeIndex: 0
         property var selectedMatchPaths: []
-
-        // SPRINT7_PATTERN_PLAYLIST_ACTIONS_VERSION = 1
 
         function scopeCode() {
             return ["playlist_selected", "playlist_all", "catalog_selected", "library"][scopeIndex] || "playlist_selected"
@@ -304,54 +304,98 @@ ApplicationWindow {
             selectedMatchPaths = []
         }
 
-        background: Rectangle { color: "#050505"; border.color: window.taikoYellow; border.width: 1; radius: 0 }
+        function requestClose() {
+            if (bridge.patternFinderBusy) {
+                if (!patternFinderCloseConfirm.visible)
+                    patternFinderCloseConfirm.open()
+            } else {
+                patternFinderDialog.close()
+            }
+        }
 
-        contentItem: ScrollView {
-            id: patternFinderScroll
+        Overlay.modal: Rectangle {
+            color: "#99000000"
+            MouseArea {
+                anchors.fill: parent
+                onClicked: function(mouse) {
+                    const outside = mouse.x < patternFinderDialog.x
+                        || mouse.x > patternFinderDialog.x + patternFinderDialog.width
+                        || mouse.y < patternFinderDialog.y
+                        || mouse.y > patternFinderDialog.y + patternFinderDialog.height
+                    if (outside)
+                        patternFinderDialog.requestClose()
+                }
+            }
+        }
+
+        background: Rectangle {
+            color: "#080808"
+            border.color: window.taikoYellow
+            border.width: 2
+            radius: 0
+        }
+
+        contentItem: ColumnLayout {
             anchors.fill: parent
-            clip: true
-            contentWidth: availableWidth
-            ScrollBar.vertical.policy: ScrollBar.AsNeeded
-            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-
-            ColumnLayout {
-                width: patternFinderScroll.availableWidth
-                spacing: 14
+            spacing: 10
 
             RowLayout {
                 Layout.fillWidth: true
-                Text {
+                spacing: 12
+                ColumnLayout {
                     Layout.fillWidth: true
-                    text: "CROSS-CHART NOTE PATTERNS"
-                    color: window.taikoYellow
-                    font.pixelSize: Math.round(16 * window.baseFontScale)
-                    font.bold: true
-                    font.letterSpacing: 1
+                    spacing: 2
+                    Text {
+                        text: "PATTERN FINDER"
+                        color: window.taikoYellow
+                        font.pixelSize: Math.round(22 * window.baseFontScale)
+                        font.bold: true
+                        font.letterSpacing: 1.0
+                    }
+                    Text {
+                        text: "CROSS-CHART NOTE PATTERNS"
+                        color: window.textSecondary
+                        font.pixelSize: Math.round(13 * window.baseFontScale)
+                        font.bold: true
+                    }
                 }
                 FlatButton {
-                    text: bridge.patternFinderBusy ? "ANALYZING…" : (patternFinderDialog.scopeIndex === 3 ? "ANALYZE FULL LIBRARY" : "RUN FOCUSED ANALYSIS")
+                    text: bridge.patternFinderBusy ? "ANALYZING…" : (patternFinderDialog.scopeIndex === 3 ? "ANALYZE FULL LIBRARY" : "RUN ANALYSIS")
                     accent: window.taikoYellow
-                    Layout.preferredHeight: 42
+                    implicitHeight: 40
                     enabled: !bridge.patternFinderBusy && !bridge.chartAnalysisBusy && !bridge.isBusy && patternFinderDialog.scopeHasTracks()
-                    ToolTip.text: "Analyze only the selected scope. Full-library analysis is an explicit choice; unchanged files reuse their cached JSON."
+                    ToolTip.text: "Analyze only the selected scope. Unchanged charts reuse their saved JSON analysis."
                     onClicked: {
                         patternFinderDialog.clearMatchSelection()
                         bridge.runPatternFinder(patternFinderDialog.scopeCode())
                     }
                 }
+                FlatButton {
+                    text: "×"
+                    accent: window.line
+                    quiet: true
+                    implicitWidth: 42
+                    implicitHeight: 40
+                    ToolTip.text: "Close Pattern Finder"
+                    onClicked: patternFinderDialog.requestClose()
+                }
             }
-
 
             RowLayout {
                 Layout.fillWidth: true
-                spacing: 8
-                Text { text: "SCAN SCOPE"; color: window.taikoYellow; font.bold: true; font.pixelSize: Math.round(13 * window.baseFontScale) }
+                spacing: 10
+                Text {
+                    text: "SCAN SCOPE"
+                    color: window.taikoYellow
+                    font.pixelSize: Math.round(14 * window.baseFontScale)
+                    font.bold: true
+                }
                 ComboBox {
                     id: patternScopeCombo
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
-                    Layout.preferredHeight: 42
-                    font.pixelSize: Math.round(13 * window.baseFontScale)
+                    Layout.preferredHeight: 40
+                    font.pixelSize: Math.round(14 * window.baseFontScale)
                     model: [
                         "SELECTED PLAYLIST TRACKS · " + bridge.playlistSelectedCount,
                         "CURRENT PLAYLIST · " + playlistList.count,
@@ -366,9 +410,9 @@ ApplicationWindow {
                     }
                 }
                 Text {
-                    text: patternFinderDialog.scopeIndex === 3 ? "Full scan" : "Focused scan"
+                    text: patternFinderDialog.scopeIndex === 3 ? "FULL LIBRARY" : "FOCUSED SCOPE"
                     color: patternFinderDialog.scopeIndex === 3 ? window.taikoRed : window.blue
-                    font.pixelSize: Math.round(11 * window.baseFontScale)
+                    font.pixelSize: Math.round(13 * window.baseFontScale)
                     font.bold: true
                 }
             }
@@ -376,7 +420,7 @@ ApplicationWindow {
             Rectangle {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 4
-                color: "#202020"
+                color: "#252525"
                 Rectangle {
                     height: parent.height
                     width: bridge.patternFinderProgressTotal > 0
@@ -385,29 +429,34 @@ ApplicationWindow {
                 }
             }
 
-            Text {
+            RowLayout {
                 Layout.fillWidth: true
-                text: bridge.patternFinderStatus
-                color: window.textSecondary
-                font.pixelSize: Math.round(12 * window.baseFontScale)
-                wrapMode: Text.WordWrap
-            }
-            Text {
-                Layout.fillWidth: true
-                visible: bridge.patternFinderError.length > 0
-                text: bridge.patternFinderError
-                color: window.taikoRed
-                font.pixelSize: Math.round(12 * window.baseFontScale)
-                wrapMode: Text.WordWrap
+                spacing: 10
+                Text {
+                    Layout.fillWidth: true
+                    text: bridge.patternFinderStatus
+                    color: window.textSecondary
+                    font.pixelSize: Math.round(13 * window.baseFontScale)
+                    elide: Text.ElideRight
+                }
+                Text {
+                    visible: bridge.patternFinderError.length > 0
+                    text: bridge.patternFinderError
+                    color: window.taikoRed
+                    font.pixelSize: Math.round(13 * window.baseFontScale)
+                    elide: Text.ElideRight
+                    Layout.maximumWidth: parent.width * 0.45
+                }
             }
 
             RowLayout {
                 Layout.fillWidth: true
                 spacing: 10
                 ComboBox {
-                    Layout.preferredWidth: 170
-                    Layout.preferredHeight: 42
-                    font.pixelSize: Math.round(13 * window.baseFontScale)
+                    id: patternKindCombo
+                    Layout.preferredWidth: 150
+                    Layout.preferredHeight: 40
+                    font.pixelSize: Math.round(14 * window.baseFontScale)
                     model: ["TRIPLES", "QUADS", "ALL"]
                     currentIndex: patternFinderDialog.kindIndex
                     onActivated: function(index) {
@@ -424,9 +473,10 @@ ApplicationWindow {
                     color: window.textMain
                     selectionColor: window.taikoRed
                     selectedTextColor: "#FFFFFF"
-                    font.pixelSize: Math.round(14 * window.baseFontScale)
-                    padding: 12
-                    Layout.preferredHeight: 42
+                    font.pixelSize: Math.round(15 * window.baseFontScale)
+                    padding: 10
+                    Layout.preferredHeight: 40
+                    selectByMouse: true
                     background: Rectangle { color: "#101010"; border.color: window.line; border.width: 1 }
                     onTextChanged: {
                         const rows = patternFinderDialog.visiblePatterns()
@@ -436,17 +486,18 @@ ApplicationWindow {
                 }
             }
 
-            ColumnLayout {
+            RowLayout {
                 id: patternFinderBody
                 Layout.fillWidth: true
-                Layout.minimumWidth: 0
+                Layout.fillHeight: true
+                Layout.minimumHeight: 250
                 spacing: 12
 
                 Rectangle {
-                    Layout.fillWidth: true
-                    Layout.minimumWidth: 0
-                    Layout.preferredHeight: 190
-                    color: "#090909"
+                    Layout.preferredWidth: 390
+                    Layout.minimumWidth: 320
+                    Layout.fillHeight: true
+                    color: "#0D0D0D"
                     border.color: window.line
                     border.width: 1
                     ColumnLayout {
@@ -460,23 +511,28 @@ ApplicationWindow {
                                 text: "PATTERN SIGNATURES"
                                 color: window.taikoYellow
                                 font.bold: true
-                                font.pixelSize: Math.round(14 * window.baseFontScale)
-                                font.letterSpacing: 0.6
+                                font.pixelSize: Math.round(17 * window.baseFontScale)
                             }
                             Text {
                                 text: patternFinderDialog.visiblePatterns().length.toLocaleString(Qt.locale(), 'f', 0) + " FOUND"
-                                color: window.muted
-                                font.pixelSize: Math.round(12 * window.baseFontScale)
+                                color: window.textSecondary
+                                font.pixelSize: Math.round(13 * window.baseFontScale)
                             }
                         }
                         ListView {
                             id: patternFinderList
                             Layout.fillWidth: true
                             Layout.fillHeight: true
-                            Layout.minimumHeight: 110
+                            Layout.minimumHeight: 0
                             clip: true
                             spacing: 5
                             model: patternFinderDialog.visiblePatterns()
+                            ScrollBar.vertical: ScrollBar {
+                                width: 8
+                                policy: ScrollBar.AsNeeded
+                                background: Rectangle { color: "#080808" }
+                                contentItem: Rectangle { color: parent.pressed ? window.taikoRed : parent.hovered ? "#777777" : "#444444" }
+                            }
                             delegate: Rectangle {
                                 width: patternFinderList.width
                                 height: 54
@@ -487,12 +543,12 @@ ApplicationWindow {
                                     anchors.fill: parent
                                     anchors.leftMargin: 12
                                     anchors.rightMargin: 12
-                                    spacing: 12
+                                    spacing: 10
                                     Text {
                                         text: modelData.kind === "Triples" ? "TRI" : "QUAD"
-                                        color: window.muted
+                                        color: window.textSecondary
                                         font.bold: true
-                                        font.pixelSize: Math.round(11 * window.baseFontScale)
+                                        font.pixelSize: Math.round(12 * window.baseFontScale)
                                     }
                                     Text {
                                         Layout.fillWidth: true
@@ -500,7 +556,7 @@ ApplicationWindow {
                                         text: modelData.signature
                                         color: window.textMain
                                         font.bold: true
-                                        font.pixelSize: Math.round(16 * window.baseFontScale)
+                                        font.pixelSize: Math.round(17 * window.baseFontScale)
                                         elide: Text.ElideRight
                                     }
                                     Column {
@@ -514,8 +570,8 @@ ApplicationWindow {
                                         }
                                         Text {
                                             text: modelData.chart_count + " charts"
-                                            color: window.muted
-                                            font.pixelSize: Math.round(11 * window.baseFontScale)
+                                            color: window.textSecondary
+                                            font.pixelSize: Math.round(12 * window.baseFontScale)
                                             horizontalAlignment: Text.AlignRight
                                         }
                                     }
@@ -529,10 +585,10 @@ ApplicationWindow {
                         Text {
                             Layout.fillWidth: true
                             visible: patternFinderDialog.visiblePatterns().length === 0
-                            text: bridge.patternFinderBusy ? "Building the pattern index…" : "No signatures match this filter. Choose a scan scope and run analysis."
-                            color: window.muted
+                            text: bridge.patternFinderBusy ? "Building the pattern index…" : "No signatures match this filter. Choose a scope and run analysis."
+                            color: window.textSecondary
                             wrapMode: Text.WordWrap
-                            font.pixelSize: Math.round(12 * window.baseFontScale)
+                            font.pixelSize: Math.round(13 * window.baseFontScale)
                         }
                     }
                 }
@@ -540,53 +596,52 @@ ApplicationWindow {
                 Rectangle {
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
-                    Layout.preferredHeight: 430
-                    color: "#090909"
+                    Layout.fillHeight: true
+                    color: "#0D0D0D"
                     border.color: window.line
                     border.width: 1
                     ColumnLayout {
                         anchors.fill: parent
                         anchors.margins: 12
-                        spacing: 9
-                        Text {
+                        spacing: 8
+                        RowLayout {
                             Layout.fillWidth: true
-                            Layout.minimumWidth: 0
-                            text: patternFinderDialog.selectedPattern()
-                                  ? patternFinderDialog.selectedPattern().kind.toUpperCase() + "  ·  " + patternFinderDialog.selectedPattern().signature
-                                  : "SELECT A PATTERN"
-                            color: window.taikoYellow
-                            font.bold: true
-                            font.pixelSize: Math.round(17 * window.baseFontScale)
-                            elide: Text.ElideRight
+                            Text {
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                text: patternFinderDialog.selectedPattern()
+                                      ? patternFinderDialog.selectedPattern().kind.toUpperCase() + "  ·  " + patternFinderDialog.selectedPattern().signature
+                                      : "MATCHING CHART PATHS"
+                                color: window.taikoYellow
+                                font.bold: true
+                                font.pixelSize: Math.round(17 * window.baseFontScale)
+                                elide: Text.ElideRight
+                            }
+                            Text {
+                                text: patternFinderDialog.selectedPattern() ? String(patternFinderDialog.selectedPattern().charts.length) + " MATCHES" : "0 MATCHES"
+                                color: window.textSecondary
+                                font.pixelSize: Math.round(12 * window.baseFontScale)
+                            }
                         }
                         Text {
                             Layout.fillWidth: true
-                            Layout.minimumWidth: 0
+                            Layout.minimumHeight: 28
                             visible: patternFinderDialog.selectedPattern() !== null
                             text: patternFinderDialog.selectedPattern()
                                   ? Number(patternFinderDialog.selectedPattern().count || 0).toLocaleString(Qt.locale(), 'f', 0) + " total occurrences across "
                                     + patternFinderDialog.selectedPattern().chart_count + " physical chart file(s) · "
                                     + patternFinderDialog.selectedPattern().match_count + " course/path match(es)"
-                                  : "Choose a signature above to inspect its matching charts."
+                                  : "Choose a signature to inspect its matching charts."
                             color: window.textSecondary
                             font.pixelSize: Math.round(13 * window.baseFontScale)
                             wrapMode: Text.WordWrap
                         }
-                        Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: window.line }
                         RowLayout {
                             Layout.fillWidth: true
-                            spacing: 8
-                            Text {
-                                Layout.fillWidth: true
-                                Layout.minimumWidth: 0
-                                text: "MATCHING CHART PATHS · " + patternFinderDialog.visibleMatchPaths().length
-                                color: window.taikoYellow
-                                font.bold: true
-                                font.pixelSize: Math.round(13 * window.baseFontScale)
-                            }
+                            spacing: 7
                             FlatButton {
                                 text: "SELECT ALL"
-                                accent: window.blue
+                                accent: window.taikoYellow
                                 quiet: true
                                 enabled: patternFinderDialog.visibleMatchPaths().length > 0
                                 onClicked: patternFinderDialog.selectAllVisibleMatches()
@@ -598,6 +653,7 @@ ApplicationWindow {
                                 enabled: patternFinderDialog.selectedMatchPaths.length > 0
                                 onClicked: patternFinderDialog.clearMatchSelection()
                             }
+                            Item { Layout.fillWidth: true }
                             FlatButton {
                                 text: "ADD " + patternFinderDialog.selectedMatchPaths.length + " TO PLAYLIST"
                                 accent: window.taikoYellow
@@ -614,21 +670,27 @@ ApplicationWindow {
                             id: patternMatchesList
                             Layout.fillWidth: true
                             Layout.fillHeight: true
-                            Layout.minimumHeight: 250
+                            Layout.minimumHeight: 0
                             clip: true
                             spacing: 7
                             model: patternFinderDialog.selectedPattern() ? patternFinderDialog.selectedPattern().charts : []
+                            ScrollBar.vertical: ScrollBar {
+                                width: 8
+                                policy: ScrollBar.AsNeeded
+                                background: Rectangle { color: "#080808" }
+                                contentItem: Rectangle { color: parent.pressed ? window.taikoRed : parent.hovered ? "#777777" : "#444444" }
+                            }
                             delegate: Rectangle {
                                 width: patternMatchesList.width
-                                height: matchColumn.implicitHeight + 22
+                                height: matchColumn.implicitHeight + 18
                                 color: patternFinderDialog.isMatchSelected(modelData.source_path) ? "#211c10" : "#151515"
                                 border.color: patternFinderDialog.isMatchSelected(modelData.source_path) ? window.taikoYellow : window.line
                                 border.width: 1
                                 ColumnLayout {
                                     id: matchColumn
                                     anchors.fill: parent
-                                    anchors.margins: 11
-                                    spacing: 5
+                                    anchors.margins: 10
+                                    spacing: 4
                                     RowLayout {
                                         Layout.fillWidth: true
                                         Text {
@@ -653,7 +715,7 @@ ApplicationWindow {
                                         text: String(modelData.course || "Unknown") + (modelData.level === null || modelData.level === undefined ? "" : "  LV " + modelData.level)
                                               + "  ·  " + modelData.scope
                                         color: window.textSecondary
-                                        font.pixelSize: Math.round(12 * window.baseFontScale)
+                                        font.pixelSize: Math.round(13 * window.baseFontScale)
                                         wrapMode: Text.WordWrap
                                     }
                                     Text {
@@ -661,7 +723,7 @@ ApplicationWindow {
                                         Layout.minimumWidth: 0
                                         text: modelData.source_path
                                         color: window.muted
-                                        font.pixelSize: Math.round(11 * window.baseFontScale)
+                                        font.pixelSize: Math.round(12 * window.baseFontScale)
                                         wrapMode: Text.WrapAnywhere
                                     }
                                     RowLayout {
@@ -673,7 +735,7 @@ ApplicationWindow {
                                                 return "M" + item.start_measure + " · S" + item.start_slot
                                             }).join("   ")
                                             color: window.textSecondary
-                                            font.pixelSize: Math.round(11 * window.baseFontScale)
+                                            font.pixelSize: Math.round(12 * window.baseFontScale)
                                             wrapMode: Text.WordWrap
                                         }
                                         FlatButton {
@@ -696,12 +758,13 @@ ApplicationWindow {
                             Layout.fillWidth: true
                             visible: patternFinderDialog.selectedPattern() !== null && patternFinderDialog.selectedPattern().charts.length === 0
                             text: "No chart-path matches are available for this signature."
-                            color: window.muted
-                            font.pixelSize: Math.round(12 * window.baseFontScale)
+                            color: window.textSecondary
+                            font.pixelSize: Math.round(13 * window.baseFontScale)
                         }
                     }
                 }
             }
+
             Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: window.line }
             Text {
                 Layout.fillWidth: true
@@ -718,26 +781,61 @@ ApplicationWindow {
                           + Number(summary.logical_song_count || 0).toLocaleString(Qt.locale(), 'f', 0) + " logical track(s)  ·  "
                           + Number(summary.analyzed_files || 0).toLocaleString(Qt.locale(), 'f', 0) + " / " + Number(summary.chart_files || 0).toLocaleString(Qt.locale(), 'f', 0)
                           + " physical files analyzed  ·  " + Number(summary.course_count || 0).toLocaleString(Qt.locale(), 'f', 0) + " courses  ·  " + density
-                        : "Choose a scan scope. The full library is never scanned unless you explicitly choose it."
+                        : "No saved cross-chart index is loaded yet. Choose a scope and run analysis; cached per-chart JSON will be reused."
                 }
-                color: window.muted
-                font.pixelSize: 9
+                color: window.textSecondary
+                font.pixelSize: Math.round(12 * window.baseFontScale)
+                wrapMode: Text.WordWrap
+                Layout.maximumHeight: 38
+                elide: Text.ElideRight
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 10
+                Text {
+                    Layout.fillWidth: true
+                    text: "Focused scans never overwrite the saved library density cut-offs. Closing this window does not cancel a running scan."
+                    color: window.textSecondary
+                    font.pixelSize: Math.round(13 * window.baseFontScale)
+                    wrapMode: Text.WordWrap
+                }
+                FlatButton {
+                    text: "DONE"
+                    accent: window.taikoYellow
+                    implicitWidth: 92
+                    implicitHeight: 38
+                    onClicked: patternFinderDialog.requestClose()
+                }
+            }
+        }
+        onOpened: { chooseDefaultScope(); refreshData() }
+    }
+
+    Dialog {
+        id: patternFinderCloseConfirm
+        modal: true
+        title: ""
+        anchors.centerIn: parent
+        width: Math.min(520, window.width - 48)
+        padding: 18
+        background: Rectangle { color: "#080808"; border.color: window.taikoYellow; border.width: 2; radius: 0 }
+        contentItem: ColumnLayout {
+            spacing: 12
+            Text { text: "ANALYSIS IN PROGRESS"; color: window.taikoYellow; font.pixelSize: Math.round(19 * window.baseFontScale); font.bold: true }
+            Text {
+                Layout.fillWidth: true
+                text: "A Pattern Finder scan is still running. Closing this popup will not cancel the scan; it will continue in the background and its results will be available when you reopen Pattern Finder."
+                color: window.textMain
+                font.pixelSize: Math.round(14 * window.baseFontScale)
                 wrapMode: Text.WordWrap
             }
             RowLayout {
                 Layout.fillWidth: true
-                Text {
-                    Layout.fillWidth: true
-                    text: "Only the chosen scope is analyzed. Playlist/catalog selections do not change playlist order; focused density profiles never overwrite saved library cut-offs."
-                    color: window.muted
-                    font.pixelSize: Math.round(11 * window.baseFontScale)
-                    wrapMode: Text.WordWrap
-                }
-                FlatButton { text: "DONE"; accent: window.taikoYellow; onClicked: patternFinderDialog.close() }
-            }
+                Item { Layout.fillWidth: true }
+                FlatButton { text: "KEEP OPEN"; accent: window.blue; onClicked: patternFinderCloseConfirm.close() }
+                FlatButton { text: "CLOSE POPUP"; accent: window.taikoYellow; onClicked: { patternFinderCloseConfirm.close(); patternFinderDialog.close() } }
             }
         }
-        onOpened: { chooseDefaultScope(); refreshData() }
     }
 
     Dialog {
@@ -1238,13 +1336,17 @@ ApplicationWindow {
         }
     }
 
+    // CHART_DNA_SINGLE_SONG_UI_REDESIGN_VERSION = 1
     Dialog {
         id: chartAnalysisDialog
         modal: true
-        title: "CHART DNA"
+        title: ""
         anchors.centerIn: parent
-        width: Math.min(1120, window.width - 48)
-        height: Math.min(840, window.height - 48)
+        width: Math.min(1080, window.width - 80)
+        height: Math.min(820, window.height - 80)
+        padding: 16
+        closePolicy: Popup.NoAutoClose
+
         property var records: []
         property int sourceIndex: 0
         property int courseIndex: 0
@@ -1367,29 +1469,140 @@ ApplicationWindow {
             return (before ? before + "  " : "") + "[ " + occurrence.signature + " ]" + (after ? "  " + after : "")
         }
 
-        onOpened: refreshData()
-        background: Rectangle { color: "#050505"; border.color: window.taikoYellow; border.width: 2; radius: 0 }
+        function requestClose() {
+            if (bridge.chartAnalysisBusy) {
+                if (!chartAnalysisCloseConfirm.visible)
+                    chartAnalysisCloseConfirm.open()
+            } else {
+                chartAnalysisDialog.close()
+            }
+        }
+
+        Overlay.modal: Rectangle {
+            color: "#99000000"
+            MouseArea {
+                anchors.fill: parent
+                onClicked: function(mouse) {
+                    const outside = mouse.x < chartAnalysisDialog.x
+                        || mouse.x > chartAnalysisDialog.x + chartAnalysisDialog.width
+                        || mouse.y < chartAnalysisDialog.y
+                        || mouse.y > chartAnalysisDialog.y + chartAnalysisDialog.height
+                    if (outside)
+                        chartAnalysisDialog.requestClose()
+                }
+            }
+        }
+
+        background: Rectangle { color: "#080808"; border.color: window.taikoYellow; border.width: 2; radius: 0 }
+
         contentItem: ColumnLayout {
+            anchors.fill: parent
             spacing: 9
+
             RowLayout {
                 Layout.fillWidth: true
-                Text {
+                spacing: 10
+                ColumnLayout {
                     Layout.fillWidth: true
-                    text: "CHART DNA / PATTERN INSPECTOR"
-                    color: window.taikoYellow
-                    font.pixelSize: Math.round(17 * window.baseFontScale)
-                    font.bold: true
-                    font.letterSpacing: 1
+                    spacing: 2
+                    Text {
+                        text: "CHART DNA"
+                        color: window.taikoYellow
+                        font.pixelSize: Math.round(22 * window.baseFontScale)
+                        font.bold: true
+                        font.letterSpacing: 1
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        text: chartAnalysisDialog.selectedRecord && chartAnalysisDialog.selectedRecord.analysis
+                              ? (chartAnalysisDialog.selectedRecord.analysis.metadata.title || "UNTITLED CHART")
+                                + (chartAnalysisDialog.selectedRecord.analysis.metadata.artist_candidate ? "  ·  " + chartAnalysisDialog.selectedRecord.analysis.metadata.artist_candidate : "")
+                              : "SINGLE-SONG CHART ANALYSIS"
+                        color: window.textSecondary
+                        font.pixelSize: Math.round(14 * window.baseFontScale)
+                        elide: Text.ElideRight
+                    }
                 }
-                FlatButton { text: "CLOSE"; accent: window.line; quiet: true; onClicked: chartAnalysisDialog.close() }
+                Text {
+                    Layout.maximumWidth: 280
+                    text: bridge.chartAnalysisStatus
+                    color: window.textSecondary
+                    font.pixelSize: Math.round(12 * window.baseFontScale)
+                    horizontalAlignment: Text.AlignRight
+                    elide: Text.ElideRight
+                }
+                FlatButton {
+                    text: "×"
+                    accent: window.line
+                    quiet: true
+                    implicitWidth: 42
+                    implicitHeight: 38
+                    ToolTip.text: "Close CHART DNA"
+                    onClicked: chartAnalysisDialog.requestClose()
+                }
             }
-            Text {
+
+            RowLayout {
                 Layout.fillWidth: true
-                text: bridge.chartAnalysisStatus
-                color: window.textSecondary
-                font.pixelSize: Math.round(11 * window.baseFontScale)
-                elide: Text.ElideRight
+                spacing: 9
+                visible: chartAnalysisDialog.records.length > 1
+                Text { text: "PHYSICAL FILE"; color: window.textSecondary; font.pixelSize: Math.round(12 * window.baseFontScale); font.bold: true }
+                ComboBox {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 38
+                    font.pixelSize: Math.round(13 * window.baseFontScale)
+                    model: chartAnalysisDialog.records.map(function(item) { return item.source_path })
+                    currentIndex: chartAnalysisDialog.sourceIndex
+                    onActivated: function(index) {
+                        chartAnalysisDialog.sourceIndex = index
+                        chartAnalysisDialog.courseIndex = 0
+                        chartAnalysisDialog.scopeIndex = 0
+                        chartAnalysisDialog.selectedPatternSignature = ""
+                    }
+                }
             }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 9
+                visible: chartAnalysisDialog.records.length > 0
+                Text { text: "COURSE"; color: window.textSecondary; font.pixelSize: Math.round(12 * window.baseFontScale); font.bold: true }
+                ComboBox {
+                    Layout.preferredWidth: 230
+                    Layout.preferredHeight: 38
+                    font.pixelSize: Math.round(13 * window.baseFontScale)
+                    model: chartAnalysisDialog.courseList.map(function(item) {
+                        return item.course + (item.level === null ? "" : " · Lv." + item.level)
+                    })
+                    currentIndex: chartAnalysisDialog.courseIndex
+                    onActivated: function(index) {
+                        chartAnalysisDialog.courseIndex = index
+                        chartAnalysisDialog.scopeIndex = 0
+                        chartAnalysisDialog.selectedPatternSignature = ""
+                    }
+                }
+                Text { text: "CHART PATH"; color: window.textSecondary; font.pixelSize: Math.round(12 * window.baseFontScale); font.bold: true }
+                ComboBox {
+                    id: chartAnalysisBranchScopeCombo
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 38
+                    font.pixelSize: Math.round(13 * window.baseFontScale)
+                    model: chartAnalysisDialog.scopeChoices.map(function(item) { return item.label })
+                    currentIndex: chartAnalysisDialog.scopeIndex
+                    onActivated: function(index) {
+                        chartAnalysisDialog.scopeIndex = index
+                        chartAnalysisDialog.selectedPatternSignature = ""
+                    }
+                    visible: chartAnalysisDialog.scopeChoices.length > 1
+                }
+                Text {
+                    visible: chartAnalysisDialog.scopeChoices.length <= 1 && chartAnalysisDialog.scopeChoices.length > 0
+                    text: chartAnalysisDialog.scopeChoices.length ? chartAnalysisDialog.scopeChoices[0].label : ""
+                    color: window.textMain
+                    font.pixelSize: Math.round(13 * window.baseFontScale)
+                }
+            }
+
             ProgressBar {
                 Layout.fillWidth: true
                 visible: bridge.chartAnalysisBusy
@@ -1402,353 +1615,328 @@ ApplicationWindow {
                 visible: bridge.chartAnalysisError.length > 0
                 text: bridge.chartAnalysisError
                 color: window.taikoRed
-                wrapMode: Text.Wrap
+                font.pixelSize: Math.round(13 * window.baseFontScale)
+                wrapMode: Text.WordWrap
             }
             Text {
                 Layout.fillWidth: true
                 visible: chartAnalysisDialog.selectedRecord && chartAnalysisDialog.selectedRecord.error.length > 0
                 text: chartAnalysisDialog.selectedRecord ? chartAnalysisDialog.selectedRecord.error : ""
                 color: window.taikoRed
-                wrapMode: Text.Wrap
+                font.pixelSize: Math.round(13 * window.baseFontScale)
+                wrapMode: Text.WordWrap
             }
-            RowLayout {
-                Layout.fillWidth: true
-                visible: chartAnalysisDialog.records.length > 0
-                Text { text: "SOURCE FILE"; color: window.muted; font.pixelSize: 10; font.bold: true }
-                ComboBox {
-                    Layout.fillWidth: true
-                    model: chartAnalysisDialog.records.map(function(item) { return item.source_path })
-                    currentIndex: chartAnalysisDialog.sourceIndex
-                    onActivated: function(index) {
-                        chartAnalysisDialog.sourceIndex = index
-                        chartAnalysisDialog.courseIndex = 0
-                        chartAnalysisDialog.scopeIndex = 0
-                        chartAnalysisDialog.selectedPatternSignature = ""
-                    }
-                }
-                Text { text: "COURSE"; color: window.muted; font.pixelSize: 10; font.bold: true }
-                ComboBox {
-                    Layout.preferredWidth: 190
-                    model: chartAnalysisDialog.courseList.map(function(item) {
-                        return item.course + (item.level === null ? "" : " · Lv." + item.level)
-                    })
-                    currentIndex: chartAnalysisDialog.courseIndex
-                    onActivated: function(index) {
-                        chartAnalysisDialog.courseIndex = index
-                        chartAnalysisDialog.scopeIndex = 0
-                        chartAnalysisDialog.selectedPatternSignature = ""
-                    }
-                }
-            }
-            RowLayout {
-                Layout.fillWidth: true
-                visible: chartAnalysisDialog.scopeChoices.length > 1
-                Text { text: "CHART PATH"; color: window.muted; font.pixelSize: 10; font.bold: true }
-                ComboBox {
-                    id: chartAnalysisBranchScopeCombo
-                    Layout.fillWidth: true
-                    model: chartAnalysisDialog.scopeChoices.map(function(item) { return item.label })
-                    currentIndex: chartAnalysisDialog.scopeIndex
-                    onActivated: function(index) {
-                        chartAnalysisDialog.scopeIndex = index
-                        chartAnalysisDialog.selectedPatternSignature = ""
-                    }
-                }
-            }
-            Rectangle {
+
+            ScrollView {
+                id: chartAnalysisDetailsScroll
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                visible: chartAnalysisDialog.selectedCourse !== null
-                color: "#101010"
-                border.color: window.line
-                border.width: 1
-                ScrollView {
-                    anchors.fill: parent
-                    anchors.margins: 12
-                    clip: true
+                Layout.minimumHeight: 260
+                clip: true
+                contentWidth: availableWidth
+                ScrollBar.vertical.policy: ScrollBar.AsNeeded
+                ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+
+                ColumnLayout {
+                    width: chartAnalysisDetailsScroll.availableWidth
+                    spacing: 12
+                    visible: chartAnalysisDialog.selectedRecord && chartAnalysisDialog.selectedRecord.analysis !== null
+
+                    Text {
+                        Layout.fillWidth: true
+                        text: chartAnalysisDialog.selectedCourse
+                              ? "LEVEL " + (chartAnalysisDialog.selectedCourse.level === null ? "?" : chartAnalysisDialog.selectedCourse.level)
+                                + "  ·  " + (chartAnalysisDialog.selectedCourse.has_branches ? chartAnalysisDialog.selectedCourse.branch_sections.length + " BRANCH SECTION(S)" : "UNBRANCHED")
+                                + "  ·  " + (chartAnalysisDialog.selectedScope ? chartAnalysisDialog.selectedScope.label : "")
+                              : "NO COURSE DATA"
+                        color: window.textSecondary
+                        font.pixelSize: Math.round(13 * window.baseFontScale)
+                        wrapMode: Text.WordWrap
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        text: "OVERVIEW  ·  " + chartAnalysisDialog.metrics.notes.total_hits + " HITS"
+                              + "    ·    AVERAGE " + (chartAnalysisDialog.metrics.density.average_nps === null ? "—" : Number(chartAnalysisDialog.metrics.density.average_nps).toFixed(2) + " NPS")
+                              + "    ·    TRIPLES " + chartAnalysisDialog.metrics.streams.triples
+                              + "    ·    QUADS " + chartAnalysisDialog.metrics.streams.quads
+                        color: window.textBright
+                        font.pixelSize: Math.round(16 * window.baseFontScale)
+                        font.bold: true
+                        wrapMode: Text.WordWrap
+                    }
+                    Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: window.line }
+
+                    Text { text: "AUTOMATIC CHART TAGS"; color: window.taikoYellow; font.bold: true; font.pixelSize: Math.round(15 * window.baseFontScale) }
+                    Flow {
+                        id: chartAnalysisTagList
+                        Layout.fillWidth: true
+                        spacing: 8
+                        Repeater {
+                            model: chartAnalysisDialog.tagList
+                            delegate: Text {
+                                text: modelData.group + "  /  " + modelData.label
+                                color: window.textMain
+                                font.pixelSize: Math.round(13 * window.baseFontScale)
+                                font.bold: true
+                                ToolTip.text: modelData.group + " · " + modelData.reason
+                                ToolTip.visible: tagHover.hovered
+                                ToolTip.delay: 250
+                                HoverHandler { id: tagHover }
+                            }
+                        }
+                    }
                     ColumnLayout {
-                        width: parent.width
-                        spacing: 11
-                        Text {
-                            Layout.fillWidth: true
-                            text: chartAnalysisDialog.selectedRecord && chartAnalysisDialog.selectedRecord.analysis
-                                  ? (chartAnalysisDialog.selectedRecord.analysis.metadata.title || chartAnalysisDialog.selectedRecord.source_path)
-                                  : ""
-                            color: window.textBright
-                            font.pixelSize: Math.round(19 * window.baseFontScale)
-                            font.bold: true
-                            elide: Text.ElideRight
+                        Layout.fillWidth: true
+                        spacing: 5
+                        Repeater {
+                            model: chartAnalysisDialog.tagList
+                            delegate: Text {
+                                Layout.fillWidth: true
+                                text: modelData.group + " / " + modelData.label + " — " + modelData.reason
+                                color: window.textSecondary
+                                wrapMode: Text.WordWrap
+                                font.pixelSize: Math.round(13 * window.baseFontScale)
+                            }
                         }
                         Text {
                             Layout.fillWidth: true
-                            text: chartAnalysisDialog.selectedCourse
-                                  ? ("LEVEL " + (chartAnalysisDialog.selectedCourse.level === null ? "?" : chartAnalysisDialog.selectedCourse.level)
-                                     + "     ·     " + (chartAnalysisDialog.selectedCourse.has_branches ? chartAnalysisDialog.selectedCourse.branch_sections.length + " BRANCH SECTION(S)" : "UNBRANCHED")
-                                     + "     ·     " + (chartAnalysisDialog.selectedScope ? chartAnalysisDialog.selectedScope.label : ""))
-                                  : "NO COURSE DATA"
-                            color: window.textSecondary
-                            font.pixelSize: Math.round(10 * window.baseFontScale)
+                            text: "Low / Medium / High density bands will be calibrated against the installed library before being assigned. Density Peaks is measured relative to this chart's own average."
+                            color: window.muted
+                            wrapMode: Text.WordWrap
+                            font.pixelSize: Math.round(12 * window.baseFontScale)
                         }
-                        GridLayout {
+                        Text {
                             Layout.fillWidth: true
-                            columns: 4
-                            rowSpacing: 8
-                            columnSpacing: 8
-                            Repeater {
-                                model: [
-                                    {label: "TOTAL HITS", value: chartAnalysisDialog.metrics.notes.total_hits},
-                                    {label: "AVERAGE NPS", value: chartAnalysisDialog.metrics.density.average_nps === null ? "—" : chartAnalysisDialog.metrics.density.average_nps},
-                                    {label: "TRIPLES", value: chartAnalysisDialog.metrics.streams.triples},
-                                    {label: "QUADS", value: chartAnalysisDialog.metrics.streams.quads}
-                                ]
-                                delegate: Rectangle {
-                                    Layout.fillWidth: true
-                                    Layout.preferredHeight: 68
-                                    color: "#181818"
-                                    border.color: window.line
-                                    ColumnLayout {
-                                        anchors.fill: parent
-                                        anchors.margins: 9
-                                        spacing: 2
-                                        Text { text: modelData.value; color: window.textBright; font.pixelSize: 21; font.bold: true }
-                                        Text { text: modelData.label; color: window.muted; font.pixelSize: 9; font.bold: true }
-                                    }
+                            visible: chartAnalysisDialog.tagList.length === 0
+                            text: "No descriptive tags meet the current evidence rules for this path."
+                            color: window.muted
+                            font.pixelSize: Math.round(13 * window.baseFontScale)
+                        }
+                    }
+
+                    Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: window.line }
+                    Text { text: "NOTE BREAKDOWN"; color: window.taikoYellow; font.bold: true; font.pixelSize: Math.round(15 * window.baseFontScale) }
+                    Text {
+                        Layout.fillWidth: true
+                        text: "Small Don  " + chartAnalysisDialog.metrics.notes.small_don
+                              + "     Small Ka  " + chartAnalysisDialog.metrics.notes.small_ka
+                              + "     Big Don  " + chartAnalysisDialog.metrics.notes.big_don
+                              + "     Big Ka  " + chartAnalysisDialog.metrics.notes.big_ka
+                              + "     Don share  " + Math.round((chartAnalysisDialog.metrics.notes.don_ratio || 0) * 100) + "%"
+                              + "     Ka share  " + Math.round((chartAnalysisDialog.metrics.notes.ka_ratio || 0) * 100) + "%"
+                        color: window.textMain
+                        font.pixelSize: Math.round(14 * window.baseFontScale)
+                        wrapMode: Text.WordWrap
+                    }
+
+                    Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: window.line }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Text { Layout.fillWidth: true; text: "PATTERN EXPLORER"; color: window.taikoYellow; font.bold: true; font.pixelSize: Math.round(15 * window.baseFontScale) }
+                        ComboBox {
+                            id: chartAnalysisPatternKindCombo
+                            Layout.preferredWidth: 145
+                            Layout.preferredHeight: 36
+                            font.pixelSize: Math.round(13 * window.baseFontScale)
+                            model: ["Triples", "Quads"]
+                            currentIndex: chartAnalysisDialog.patternKindIndex
+                            onActivated: function(index) {
+                                chartAnalysisDialog.patternKindIndex = index
+                                chartAnalysisDialog.selectedPatternSignature = ""
+                            }
+                        }
+                    }
+                    Flow {
+                        Layout.fillWidth: true
+                        spacing: 10
+                        Repeater {
+                            model: chartAnalysisDialog.patternRows()
+                            delegate: Text {
+                                property bool activePattern: modelData.signature === chartAnalysisDialog.activePatternSignature()
+                                text: modelData.signature + "  ×" + modelData.count
+                                color: activePattern ? window.taikoYellow : window.textMain
+                                font.pixelSize: Math.round(14 * window.baseFontScale)
+                                font.bold: activePattern
+                                TapHandler {
+                                    acceptedButtons: Qt.LeftButton
+                                    onTapped: chartAnalysisDialog.selectedPatternSignature = modelData.signature
                                 }
                             }
                         }
-                        Text { text: "AUTOMATIC CHART TAGS"; color: window.taikoYellow; font.bold: true; font.pixelSize: 11 }
-                        Flow {
-                            id: chartAnalysisTagList
-                            Layout.fillWidth: true
-                            spacing: 5
-                            Repeater {
-                                model: chartAnalysisDialog.tagList
-                                delegate: Rectangle {
-                                    width: tagText.implicitWidth + 18
-                                    height: 26
-                                    color: "#202020"
-                                    border.color: window.taikoYellow
-                                    border.width: 1
-                                    Text {
-                                        id: tagText
-                                        anchors.centerIn: parent
-                                        text: modelData.label
-                                        color: window.textMain
-                                        font.pixelSize: 10
-                                        font.bold: true
-                                    }
-                                    HoverHandler { id: tagHover }
-                                    ToolTip.text: modelData.group + " · " + modelData.reason
-                                    ToolTip.visible: tagHover.hovered
-                                    ToolTip.delay: 250
-                                }
-                            }
-                        }
-                        ColumnLayout {
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        visible: chartAnalysisDialog.patternRows().length === 0
+                        text: "No overlapping patterns of this length were detected in the selected chart path."
+                        color: window.muted
+                        font.pixelSize: Math.round(13 * window.baseFontScale)
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        text: "PATTERN OCCURRENCES  ·  " + chartAnalysisDialog.activePatternSignature()
+                        color: window.taikoYellow
+                        font.bold: true
+                        font.pixelSize: Math.round(14 * window.baseFontScale)
+                    }
+                    Repeater {
+                        model: chartAnalysisDialog.occurrenceRows()
+                        delegate: ColumnLayout {
                             Layout.fillWidth: true
                             spacing: 3
-                            Repeater {
-                                model: chartAnalysisDialog.tagList
-                                delegate: Text {
-                                    Layout.fillWidth: true
-                                    text: modelData.group + " / " + modelData.label + " — " + modelData.reason
-                                    color: window.textSecondary
-                                    wrapMode: Text.WordWrap
-                                    font.pixelSize: 10
-                                }
+                            Text {
+                                Layout.fillWidth: true
+                                text: chartAnalysisDialog.locationText(modelData.start_measure, modelData.start_slot)
+                                      + "  →  " + chartAnalysisDialog.locationText(modelData.end_measure, modelData.end_slot)
+                                      + "    ·    Beat " + modelData.start_beat + "–" + modelData.end_beat
+                                color: window.textMain
+                                font.pixelSize: Math.round(13 * window.baseFontScale)
+                                font.bold: true
                             }
                             Text {
                                 Layout.fillWidth: true
-                                text: "Low / Medium / High density bands will be calibrated against the installed library before being assigned. Density Peaks is measured relative to this chart's own average."
+                                text: chartAnalysisDialog.intervalText(modelData)
+                                color: window.textSecondary
+                                wrapMode: Text.WordWrap
+                                font.pixelSize: Math.round(12 * window.baseFontScale)
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                text: "Context  " + chartAnalysisDialog.contextText(modelData)
                                 color: window.muted
                                 wrapMode: Text.WordWrap
-                                font.pixelSize: 9
+                                font.pixelSize: Math.round(12 * window.baseFontScale)
                             }
-                            Text {
-                                Layout.fillWidth: true
-                                visible: chartAnalysisDialog.tagList.length === 0
-                                text: "No descriptive tags meet the current evidence rules for this path."
-                                color: window.muted
-                                font.pixelSize: 10
-                            }
+                            Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: "#242424" }
                         }
-                        Text { text: "NOTE BREAKDOWN"; color: window.taikoYellow; font.bold: true; font.pixelSize: 11 }
-                        Text {
-                            Layout.fillWidth: true
-                            text: "Small Don  " + chartAnalysisDialog.metrics.notes.small_don
-                                  + "     Small Ka  " + chartAnalysisDialog.metrics.notes.small_ka
-                                  + "     Big Don  " + chartAnalysisDialog.metrics.notes.big_don
-                                  + "     Big Ka  " + chartAnalysisDialog.metrics.notes.big_ka
-                                  + "     Don share  " + Math.round((chartAnalysisDialog.metrics.notes.don_ratio || 0) * 100) + "%"
-                                  + "     Ka share  " + Math.round((chartAnalysisDialog.metrics.notes.ka_ratio || 0) * 100) + "%"
-                            color: window.textMain
-                            font.pixelSize: 12
-                            wrapMode: Text.Wrap
-                        }
-                        RowLayout {
-                            Layout.fillWidth: true
-                            Text { Layout.fillWidth: true; text: "PATTERN EXPLORER"; color: window.taikoYellow; font.bold: true; font.pixelSize: 11 }
-                            ComboBox {
-                                id: chartAnalysisPatternKindCombo
-                                Layout.preferredWidth: 145
-                                model: ["Triples", "Quads"]
-                                currentIndex: chartAnalysisDialog.patternKindIndex
-                                onActivated: function(index) {
-                                    chartAnalysisDialog.patternKindIndex = index
-                                    chartAnalysisDialog.selectedPatternSignature = ""
-                                }
-                            }
-                        }
-                        Flow {
-                            Layout.fillWidth: true
-                            spacing: 5
-                            Repeater {
-                                model: chartAnalysisDialog.patternRows()
-                                delegate: Rectangle {
-                                    property bool activePattern: modelData.signature === chartAnalysisDialog.activePatternSignature()
-                                    width: patternLabel.implicitWidth + patternCount.implicitWidth + 27
-                                    height: 29
-                                    color: activePattern ? "#3A3020" : "#1A1A1A"
-                                    border.color: activePattern ? window.taikoYellow : window.line
-                                    border.width: 1
-                                    Row {
-                                        anchors.centerIn: parent
-                                        spacing: 6
-                                        Text { id: patternLabel; text: modelData.signature; color: window.textMain; font.pixelSize: 11; font.bold: true }
-                                        Text { id: patternCount; text: "× " + modelData.count; color: window.taikoYellow; font.pixelSize: 10 }
-                                    }
-                                    TapHandler {
-                                        acceptedButtons: Qt.LeftButton
-                                        onTapped: chartAnalysisDialog.selectedPatternSignature = modelData.signature
-                                    }
-                                }
-                            }
-                        }
-                        Text {
-                            Layout.fillWidth: true
-                            visible: chartAnalysisDialog.patternRows().length === 0
-                            text: "No overlapping patterns of this length were detected in the selected path."
-                            color: window.muted
-                            font.pixelSize: 10
-                        }
-                        Text {
-                            Layout.fillWidth: true
-                            text: "PATTERN OCCURRENCES  ·  " + chartAnalysisDialog.activePatternSignature()
-                            color: window.taikoYellow
-                            font.bold: true
-                            font.pixelSize: 11
-                        }
-                        Repeater {
-                            model: chartAnalysisDialog.occurrenceRows()
-                            delegate: Rectangle {
-                                Layout.fillWidth: true
-                                implicitHeight: occurrenceColumn.implicitHeight + 14
-                                color: "#181818"
-                                border.color: window.line
-                                ColumnLayout {
-                                    id: occurrenceColumn
-                                    anchors.fill: parent
-                                    anchors.margins: 7
-                                    spacing: 3
-                                    Text {
-                                        Layout.fillWidth: true
-                                        text: chartAnalysisDialog.locationText(modelData.start_measure, modelData.start_slot)
-                                              + "  →  " + chartAnalysisDialog.locationText(modelData.end_measure, modelData.end_slot)
-                                        color: window.textBright
-                                        font.pixelSize: 11
-                                        font.bold: true
-                                    }
-                                    Text {
-                                        Layout.fillWidth: true
-                                        text: "Beat " + modelData.start_beat + "–" + modelData.end_beat
-                                              + "     ·     " + chartAnalysisDialog.intervalText(modelData)
-                                        color: window.textSecondary
-                                        wrapMode: Text.Wrap
-                                        font.pixelSize: 9
-                                    }
-                                    Text {
-                                        Layout.fillWidth: true
-                                        text: "Context  " + chartAnalysisDialog.contextText(modelData)
-                                        color: window.muted
-                                        font.pixelSize: 9
-                                        wrapMode: Text.Wrap
-                                    }
-                                }
-                            }
-                        }
-                        Text {
-                            Layout.fillWidth: true
-                            visible: chartAnalysisDialog.occurrenceRows().length === 0 && chartAnalysisDialog.patternRows().length > 0
-                            text: "No occurrence locations are available for this pattern in the selected chart path."
-                            color: window.muted
-                            font.pixelSize: 10
-                        }
-                        Text {
-                            Layout.fillWidth: true
-                            visible: chartAnalysisDialog.occurrenceRows().length >= 50
-                            text: "Showing the first 50 occurrences for this pattern. The JSON record retains the full list."
-                            color: window.muted
-                            font.pixelSize: 9
-                        }
-                        Text { text: "STREAMS & DENSITY"; color: window.taikoYellow; font.bold: true; font.pixelSize: 11 }
-                        Text {
-                            Layout.fillWidth: true
-                            text: "Longest run  " + chartAnalysisDialog.metrics.streams.longest_run
-                                  + "     Long streams  " + chartAnalysisDialog.metrics.streams.long_stream_count
-                                  + "     Maximum measure NPS  " + (chartAnalysisDialog.metrics.density.maximum_measure_nps === null ? "—" : chartAnalysisDialog.metrics.density.maximum_measure_nps)
-                                  + "     Measures  " + chartAnalysisDialog.metrics.timing.measure_count
-                            color: window.textMain
-                            wrapMode: Text.Wrap
-                            font.pixelSize: 12
-                        }
-                        Text { text: "MECHANICS & TIMING"; color: window.taikoYellow; font.bold: true; font.pixelSize: 11 }
-                        Text {
-                            Layout.fillWidth: true
-                            text: "BPM  " + (chartAnalysisDialog.metrics.timing.base_bpm === null ? "—" : chartAnalysisDialog.metrics.timing.base_bpm)
-                                  + " → " + (chartAnalysisDialog.metrics.timing.final_bpm === null ? "—" : chartAnalysisDialog.metrics.timing.final_bpm)
-                                  + "     BPM changes  " + chartAnalysisDialog.metrics.timing.bpm_changes
-                                  + "     Scroll changes  " + chartAnalysisDialog.metrics.timing.scroll_changes
-                                  + "     Go-Go blocks  " + chartAnalysisDialog.metrics.timing.gogo_blocks
-                                  + "     Rolls  " + chartAnalysisDialog.metrics.special_notes.rolls
-                                  + "     Big rolls  " + chartAnalysisDialog.metrics.special_notes.big_rolls
-                                  + "     Balloons  " + chartAnalysisDialog.metrics.special_notes.balloons
-                                  + "     Kusudama  " + chartAnalysisDialog.metrics.special_notes.kusudama
-                            color: window.textMain
-                            wrapMode: Text.Wrap
-                            font.pixelSize: 12
-                        }
-                        Text {
-                            Layout.fillWidth: true
-                            visible: chartAnalysisDialog.selectedScope && chartAnalysisDialog.selectedScope.warnings && chartAnalysisDialog.selectedScope.warnings.length > 0
-                            text: chartAnalysisDialog.selectedScope ? ("PARSER NOTES\n" + chartAnalysisDialog.selectedScope.warnings.join("\n")) : ""
-                            color: window.muted
-                            wrapMode: Text.Wrap
-                            font.pixelSize: 10
-                        }
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        visible: chartAnalysisDialog.occurrenceRows().length === 0 && chartAnalysisDialog.patternRows().length > 0
+                        text: "No occurrence locations are available for this pattern in the selected chart path."
+                        color: window.muted
+                        font.pixelSize: Math.round(13 * window.baseFontScale)
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        visible: chartAnalysisDialog.occurrenceRows().length >= 50
+                        text: "Showing the first 50 occurrences. The per-chart JSON record retains the full list."
+                        color: window.muted
+                        font.pixelSize: Math.round(12 * window.baseFontScale)
+                    }
+
+                    Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: window.line }
+                    Text { text: "STREAMS & DENSITY"; color: window.taikoYellow; font.bold: true; font.pixelSize: Math.round(15 * window.baseFontScale) }
+                    Text {
+                        Layout.fillWidth: true
+                        text: "Longest run  " + chartAnalysisDialog.metrics.streams.longest_run
+                              + "     Long streams  " + chartAnalysisDialog.metrics.streams.long_stream_count
+                              + "     Average measure NPS  " + (chartAnalysisDialog.metrics.density.average_measure_nps === null ? "—" : chartAnalysisDialog.metrics.density.average_measure_nps)
+                              + "     Maximum measure NPS  " + (chartAnalysisDialog.metrics.density.maximum_measure_nps === null ? "—" : chartAnalysisDialog.metrics.density.maximum_measure_nps)
+                              + "     Measures  " + chartAnalysisDialog.metrics.timing.measure_count
+                        color: window.textMain
+                        wrapMode: Text.WordWrap
+                        font.pixelSize: Math.round(14 * window.baseFontScale)
+                    }
+
+                    Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: window.line }
+                    Text { text: "MECHANICS & TIMING"; color: window.taikoYellow; font.bold: true; font.pixelSize: Math.round(15 * window.baseFontScale) }
+                    Text {
+                        Layout.fillWidth: true
+                        text: "BPM  " + (chartAnalysisDialog.metrics.timing.base_bpm === null ? "—" : chartAnalysisDialog.metrics.timing.base_bpm)
+                              + " → " + (chartAnalysisDialog.metrics.timing.final_bpm === null ? "—" : chartAnalysisDialog.metrics.timing.final_bpm)
+                              + "     BPM changes  " + chartAnalysisDialog.metrics.timing.bpm_changes
+                              + "     Scroll changes  " + chartAnalysisDialog.metrics.timing.scroll_changes
+                              + "     Go-Go blocks  " + chartAnalysisDialog.metrics.timing.gogo_blocks
+                              + "     Rolls  " + chartAnalysisDialog.metrics.special_notes.rolls
+                              + "     Big rolls  " + chartAnalysisDialog.metrics.special_notes.big_rolls
+                              + "     Balloons  " + chartAnalysisDialog.metrics.special_notes.balloons
+                              + "     Kusudama  " + chartAnalysisDialog.metrics.special_notes.kusudama
+                        color: window.textMain
+                        wrapMode: Text.WordWrap
+                        font.pixelSize: Math.round(14 * window.baseFontScale)
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        visible: chartAnalysisDialog.selectedScope && chartAnalysisDialog.selectedScope.warnings && chartAnalysisDialog.selectedScope.warnings.length > 0
+                        text: chartAnalysisDialog.selectedScope ? ("PARSER NOTES\n" + chartAnalysisDialog.selectedScope.warnings.join("\n")) : ""
+                        color: window.muted
+                        wrapMode: Text.WordWrap
+                        font.pixelSize: Math.round(13 * window.baseFontScale)
                     }
                 }
             }
+
             Text {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 visible: !bridge.chartAnalysisBusy && chartAnalysisDialog.records.length === 0 && bridge.chartAnalysisError.length === 0
                 text: "No analysis results were returned. Check that this card still has an installed TJA file."
                 color: window.textSecondary
-                wrapMode: Text.Wrap
+                wrapMode: Text.WordWrap
+                font.pixelSize: Math.round(14 * window.baseFontScale)
             }
             RowLayout {
                 Layout.fillWidth: true
+                spacing: 10
                 Text {
                     Layout.fillWidth: true
                     text: chartAnalysisDialog.records.length > 0
                           ? chartAnalysisDialog.records.filter(function(item) { return item.cached }).length + " cached · "
                             + chartAnalysisDialog.records.filter(function(item) { return !item.cached && !item.error }).length + " newly analyzed"
                           : "Analysis is read-only; source TJA files are never modified."
-                    color: window.muted
-                    font.pixelSize: 9
+                    color: window.textSecondary
+                    font.pixelSize: Math.round(13 * window.baseFontScale)
+                    wrapMode: Text.WordWrap
                 }
-                FlatButton { text: "DONE"; accent: window.taikoYellow; onClicked: chartAnalysisDialog.close() }
+                FlatButton {
+                    text: "DONE"
+                    accent: window.taikoYellow
+                    implicitWidth: 92
+                    implicitHeight: 38
+                    onClicked: chartAnalysisDialog.requestClose()
+                }
             }
+        }
+        onOpened: refreshData()
+    }
+
+    Dialog {
+        id: chartAnalysisCloseConfirm
+        modal: true
+        title: ""
+        anchors.centerIn: parent
+        width: Math.min(520, window.width - 48)
+        padding: 18
+        background: Rectangle { color: "#080808"; border.color: window.taikoYellow; border.width: 2; radius: 0 }
+        contentItem: ColumnLayout {
+            spacing: 12
+            Text { text: "CHART ANALYSIS IN PROGRESS"; color: window.taikoYellow; font.pixelSize: Math.round(19 * window.baseFontScale); font.bold: true }
+            Text {
+                Layout.fillWidth: true
+                text: "This song's CHART DNA analysis is still running. Closing this popup will not cancel the analysis; it will continue in the background."
+                color: window.textMain
+                font.pixelSize: Math.round(14 * window.baseFontScale)
+                wrapMode: Text.WordWrap
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                Item { Layout.fillWidth: true }
+                FlatButton { text: "KEEP OPEN"; accent: window.blue; onClicked: chartAnalysisCloseConfirm.close() }
+                FlatButton { text: "CLOSE POPUP"; accent: window.taikoYellow; onClicked: { chartAnalysisCloseConfirm.close(); chartAnalysisDialog.close() } }
+            }
+        }
+    }
+
+    Shortcut {
+        sequence: "Escape"
+        context: Qt.ApplicationShortcut
+        enabled: (patternFinderDialog.visible || chartAnalysisDialog.visible)
+                 && !patternFinderCloseConfirm.visible && !chartAnalysisCloseConfirm.visible
+        onActivated: {
+            if (patternFinderDialog.visible)
+                patternFinderDialog.requestClose()
+            else if (chartAnalysisDialog.visible)
+                chartAnalysisDialog.requestClose()
         }
     }
 
@@ -2908,7 +3096,7 @@ ApplicationWindow {
                                             }
                                         }
                                     ColumnLayout {
-                                            Layout.preferredWidth: 36
+                                            Layout.preferredWidth: 58
                                             Layout.alignment: Qt.AlignVCenter
                                             spacing: 5
                                             Rectangle {
@@ -2952,10 +3140,12 @@ ApplicationWindow {
                                                 ToolTip.text: "Play this chart's associated WAV/OGG audio in your default Windows audio player"
                                                 ToolTip.visible: playHover.hovered
                                             }
-                                            SongActionButton {
-                                                glyph: "◎"
+                                            FlatButton {
+                                                text: "DNA"
                                                 accent: window.taikoYellow
-                                                ToolTip.text: "Analyze this chart's courses, note patterns and timing"
+                                                Layout.preferredWidth: 56
+                                                Layout.preferredHeight: 32
+                                                ToolTip.text: "Open this song's saved CHART DNA metrics, tags, patterns and occurrence positions"
                                                 onClicked: bridge.analyzeChart(model.identity)
                                             }
                                         }

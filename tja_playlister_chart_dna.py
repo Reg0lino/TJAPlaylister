@@ -15,6 +15,7 @@ from tja_playlister_analysis import analyze_tja_file
 from tja_playlister_analysis_store import AnalysisStoreError, TjaAnalysisStore
 from tja_playlister_chart_dna_tags import TAG_RULES_VERSION, classify_chart_metrics
 from tja_playlister_pattern_finder import load_density_calibration
+from tja_playlister_analysis_manifest import update_analysis_manifest
 
 ProgressCallback = Callable[[int, int, str], None]
 
@@ -112,8 +113,29 @@ def analyze_chart_paths(
     analysis_dir: str | Path,
     progress_callback: ProgressCallback | None = None,
 ) -> list[dict[str, Any]]:
-    """Compatibility wrapper returning a list for the existing single-card UI."""
-    return list(iter_analyzed_chart_paths(paths, songs_root, analysis_dir, progress_callback))
+    """Analyze one card's physical copies and update the lightweight manifest."""
+    results = list(iter_analyzed_chart_paths(paths, songs_root, analysis_dir, progress_callback))
+    summary = {
+        "chart_files": len(results),
+        "analyzed_files": sum(1 for item in results if not item.get("error") and item.get("analysis")),
+        "cached_files": sum(1 for item in results if item.get("cached")),
+        "error_files": sum(1 for item in results if item.get("error")),
+        "course_count": sum(len((item.get("analysis") or {}).get("courses") or []) for item in results),
+    }
+    try:
+        update_analysis_manifest(
+            analysis_dir,
+            songs_root,
+            mode="single_song_dna",
+            scope_label="Single-song DNA",
+            summary=summary,
+            logical_song_count=1,
+        )
+    except OSError:
+        # The individual chart JSON records remain valid even if the optional
+        # overview manifest cannot be updated (for example, a read-only folder).
+        pass
+    return results
 
 
 __all__ = ["analyze_chart_paths", "iter_analyzed_chart_paths"]

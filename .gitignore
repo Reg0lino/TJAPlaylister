@@ -57,3 +57,7 @@ Apply_TJAPlaylister_Readme_Addendum.ps1
 README_Launcher_Addendum.md
 patch_tjaplaylister_other_count.py
 patch_tjaplaylister_test_expectations.py
+
+
+# Chart DNA Data
+tja_analysis/

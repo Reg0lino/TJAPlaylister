@@ -16,6 +16,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable, Mapping
 
+from tja_playlister_analysis_manifest import update_analysis_manifest
+
 INDEX_SCHEMA_VERSION = 2
 DENSITY_CALIBRATION_VERSION = 1
 BRANCH_ORDER = ("N", "E", "M")
@@ -575,6 +577,21 @@ def analyze_library_patterns(
         index["density_calibration_file"] = calibration_path.name
     else:
         index["density_calibration_file"] = ""
+
+    # Per-chart JSON records remain the source of truth. The manifest only
+    # records the most recent batch summary and current cache coverage.
+    try:
+        manifest_path = update_analysis_manifest(
+            analysis_dir,
+            songs_root,
+            mode="pattern_finder",
+            scope_label=scope_label,
+            summary=index.get("summary") or {},
+            logical_song_count=logical_song_count,
+        )
+        index["analysis_manifest_file"] = manifest_path.name
+    except OSError as exc:
+        index["analysis_manifest_error"] = str(exc)
     return index
 
 
