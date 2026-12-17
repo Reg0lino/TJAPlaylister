@@ -417,7 +417,7 @@ def resolve_pattern_scope_paths(
             key = os.path.normcase(os.path.abspath(str(candidate))).casefold()
             if key not in seen:
                 seen.add(key)
-                paths.append(str(candidate))
+                paths.append(candidate.as_posix())
 
     paths.sort(key=str.casefold)
     return {
