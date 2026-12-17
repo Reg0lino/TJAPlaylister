@@ -185,6 +185,264 @@ ApplicationWindow {
     }
 
 
+    Dialog {
+        id: chartAnalysisDialog
+        modal: true
+        title: "CHART DNA"
+        anchors.centerIn: parent
+        width: Math.min(1040, window.width - 48)
+        height: Math.min(790, window.height - 48)
+        property var records: []
+        property int sourceIndex: 0
+        property int courseIndex: 0
+        property var selectedRecord: records.length > sourceIndex ? records[sourceIndex] : null
+        property var courseList: selectedRecord && selectedRecord.analysis ? selectedRecord.analysis.courses : []
+        property var selectedCourse: courseList.length > courseIndex ? courseList[courseIndex] : null
+        property var emptyMetrics: ({
+            notes: { total_hits: 0, small_don: 0, small_ka: 0, big_don: 0, big_ka: 0 },
+            density: { average_nps: null, maximum_measure_nps: null },
+            streams: { triples: 0, quads: 0, longest_run: 0, long_stream_count: 0, triple_patterns: ({}), quad_patterns: ({}) },
+            timing: { measure_count: 0, base_bpm: null, final_bpm: null, bpm_changes: 0, scroll_changes: 0, gogo_blocks: 0 },
+            special_notes: { rolls: 0, big_rolls: 0, balloons: 0, kusudama: 0 }
+        })
+        property var metrics: selectedCourse && selectedCourse.common ? selectedCourse.common : emptyMetrics
+
+        function refreshData() {
+            try {
+                records = JSON.parse(bridge.chartAnalysisJson || "[]")
+            } catch (error) {
+                records = []
+            }
+            if (sourceIndex >= records.length)
+                sourceIndex = 0
+            const count = selectedRecord && selectedRecord.analysis ? selectedRecord.analysis.courses.length : 0
+            if (courseIndex >= count)
+                courseIndex = 0
+        }
+        function patternSummary(patterns) {
+            if (!patterns)
+                return "None recorded"
+            const keys = Object.keys(patterns)
+            keys.sort(function(a, b) { return Number(patterns[b]) - Number(patterns[a]) || a.localeCompare(b) })
+            if (!keys.length)
+                return "None recorded"
+            return keys.slice(0, 14).map(function(key) { return key + "  × " + patterns[key] }).join("     ·     ")
+        }
+        onOpened: refreshData()
+        background: Rectangle { color: "#050505"; border.color: window.taikoYellow; border.width: 2; radius: 0 }
+        contentItem: ColumnLayout {
+            spacing: 10
+            RowLayout {
+                Layout.fillWidth: true
+                Text {
+                    Layout.fillWidth: true
+                    text: "CHART DNA / COURSE ANALYSIS"
+                    color: window.taikoYellow
+                    font.pixelSize: Math.round(17 * window.baseFontScale)
+                    font.bold: true
+                    font.letterSpacing: 1
+                }
+                FlatButton { text: "CLOSE"; accent: window.line; quiet: true; onClicked: chartAnalysisDialog.close() }
+            }
+            Text {
+                Layout.fillWidth: true
+                text: bridge.chartAnalysisStatus
+                color: window.textSecondary
+                font.pixelSize: Math.round(11 * window.baseFontScale)
+                elide: Text.ElideRight
+            }
+            ProgressBar {
+                Layout.fillWidth: true
+                visible: bridge.chartAnalysisBusy
+                from: 0
+                to: Math.max(1, bridge.chartAnalysisProgressTotal)
+                value: bridge.chartAnalysisProgress
+            }
+            Text {
+                Layout.fillWidth: true
+                visible: bridge.chartAnalysisError.length > 0
+                text: bridge.chartAnalysisError
+                color: window.taikoRed
+                wrapMode: Text.Wrap
+            }
+            Text {
+                Layout.fillWidth: true
+                visible: chartAnalysisDialog.selectedRecord && chartAnalysisDialog.selectedRecord.error.length > 0
+                text: chartAnalysisDialog.selectedRecord ? chartAnalysisDialog.selectedRecord.error : ""
+                color: window.taikoRed
+                wrapMode: Text.Wrap
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                visible: chartAnalysisDialog.records.length > 0
+                Text { text: "SOURCE FILE"; color: window.muted; font.pixelSize: 10; font.bold: true }
+                ComboBox {
+                    Layout.fillWidth: true
+                    model: chartAnalysisDialog.records.map(function(item) { return item.source_path })
+                    currentIndex: chartAnalysisDialog.sourceIndex
+                    onActivated: function(index) { chartAnalysisDialog.sourceIndex = index; chartAnalysisDialog.courseIndex = 0 }
+                }
+                Text { text: "COURSE"; color: window.muted; font.pixelSize: 10; font.bold: true }
+                ComboBox {
+                    Layout.preferredWidth: 190
+                    model: chartAnalysisDialog.courseList.map(function(item) {
+                        return item.course + (item.level === null ? "" : " · Lv." + item.level)
+                    })
+                    currentIndex: chartAnalysisDialog.courseIndex
+                    onActivated: function(index) { chartAnalysisDialog.courseIndex = index }
+                }
+            }
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                visible: chartAnalysisDialog.metrics !== null
+                color: "#101010"
+                border.color: window.line
+                border.width: 1
+                ScrollView {
+                    anchors.fill: parent
+                    anchors.margins: 12
+                    clip: true
+                    ColumnLayout {
+                        width: parent.width
+                        spacing: 12
+                        Text {
+                            Layout.fillWidth: true
+                            text: chartAnalysisDialog.selectedRecord && chartAnalysisDialog.selectedRecord.analysis
+                                  ? (chartAnalysisDialog.selectedRecord.analysis.metadata.title || chartAnalysisDialog.selectedRecord.source_path)
+                                  : ""
+                            color: window.textBright
+                            font.pixelSize: Math.round(19 * window.baseFontScale)
+                            font.bold: true
+                            elide: Text.ElideRight
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            text: chartAnalysisDialog.selectedCourse
+                                  ? ("LEVEL " + (chartAnalysisDialog.selectedCourse.level === null ? "?" : chartAnalysisDialog.selectedCourse.level)
+                                     + "     ·     " + (chartAnalysisDialog.selectedCourse.has_branches ? chartAnalysisDialog.selectedCourse.branch_sections.length + " BRANCH SECTION(S)" : "UNBRANCHED"))
+                                  : "NO COURSE DATA"
+                            color: window.textSecondary
+                            font.pixelSize: Math.round(10 * window.baseFontScale)
+                        }
+                        GridLayout {
+                            Layout.fillWidth: true
+                            columns: 4
+                            rowSpacing: 8
+                            columnSpacing: 8
+                            Repeater {
+                                model: [
+                                    {label: "TOTAL HITS", value: chartAnalysisDialog.metrics.notes.total_hits},
+                                    {label: "AVERAGE NPS", value: chartAnalysisDialog.metrics.density.average_nps === null ? "—" : chartAnalysisDialog.metrics.density.average_nps},
+                                    {label: "TRIPLES", value: chartAnalysisDialog.metrics.streams.triples},
+                                    {label: "QUADS", value: chartAnalysisDialog.metrics.streams.quads}
+                                ]
+                                delegate: Rectangle {
+                                    Layout.fillWidth: true
+                                    Layout.preferredHeight: 72
+                                    color: "#181818"
+                                    border.color: window.line
+                                    ColumnLayout {
+                                        anchors.fill: parent
+                                        anchors.margins: 9
+                                        spacing: 2
+                                        Text { text: modelData.value; color: window.textBright; font.pixelSize: 21; font.bold: true }
+                                        Text { text: modelData.label; color: window.muted; font.pixelSize: 9; font.bold: true }
+                                    }
+                                }
+                            }
+                        }
+                        Text { text: "NOTE BREAKDOWN"; color: window.taikoYellow; font.bold: true; font.pixelSize: 11 }
+                        Text {
+                            Layout.fillWidth: true
+                            text: "Small Don  " + chartAnalysisDialog.metrics.notes.small_don
+                                  + "     Small Ka  " + chartAnalysisDialog.metrics.notes.small_ka
+                                  + "     Big Don  " + chartAnalysisDialog.metrics.notes.big_don
+                                  + "     Big Ka  " + chartAnalysisDialog.metrics.notes.big_ka
+                            color: window.textMain
+                            font.pixelSize: 12
+                            wrapMode: Text.Wrap
+                        }
+                        Text { text: "TRIPLE PATTERNS"; color: window.taikoYellow; font.bold: true; font.pixelSize: 11 }
+                        Text {
+                            Layout.fillWidth: true
+                            text: chartAnalysisDialog.patternSummary(chartAnalysisDialog.metrics.streams.triple_patterns)
+                            color: window.textMain
+                            wrapMode: Text.Wrap
+                            font.pixelSize: 12
+                        }
+                        Text { text: "QUAD PATTERNS"; color: window.taikoYellow; font.bold: true; font.pixelSize: 11 }
+                        Text {
+                            Layout.fillWidth: true
+                            text: chartAnalysisDialog.patternSummary(chartAnalysisDialog.metrics.streams.quad_patterns)
+                            color: window.textMain
+                            wrapMode: Text.Wrap
+                            font.pixelSize: 12
+                        }
+                        Text { text: "STREAMS & DENSITY"; color: window.taikoYellow; font.bold: true; font.pixelSize: 11 }
+                        Text {
+                            Layout.fillWidth: true
+                            text: "Longest run  " + chartAnalysisDialog.metrics.streams.longest_run
+                                  + "     Long streams  " + chartAnalysisDialog.metrics.streams.long_stream_count
+                                  + "     Maximum measure NPS  " + (chartAnalysisDialog.metrics.density.maximum_measure_nps === null ? "—" : chartAnalysisDialog.metrics.density.maximum_measure_nps)
+                                  + "     Measures  " + chartAnalysisDialog.metrics.timing.measure_count
+                            color: window.textMain
+                            wrapMode: Text.Wrap
+                            font.pixelSize: 12
+                        }
+                        Text { text: "MECHANICS & TIMING"; color: window.taikoYellow; font.bold: true; font.pixelSize: 11 }
+                        Text {
+                            Layout.fillWidth: true
+                            text: "BPM  " + (chartAnalysisDialog.metrics.timing.base_bpm === null ? "—" : chartAnalysisDialog.metrics.timing.base_bpm)
+                                  + " → " + (chartAnalysisDialog.metrics.timing.final_bpm === null ? "—" : chartAnalysisDialog.metrics.timing.final_bpm)
+                                  + "     BPM changes  " + chartAnalysisDialog.metrics.timing.bpm_changes
+                                  + "     Scroll changes  " + chartAnalysisDialog.metrics.timing.scroll_changes
+                                  + "     Go-Go blocks  " + chartAnalysisDialog.metrics.timing.gogo_blocks
+                                  + "     Rolls  " + chartAnalysisDialog.metrics.special_notes.rolls
+                                  + "     Big rolls  " + chartAnalysisDialog.metrics.special_notes.big_rolls
+                                  + "     Balloons  " + chartAnalysisDialog.metrics.special_notes.balloons
+                                  + "     Kusudama  " + chartAnalysisDialog.metrics.special_notes.kusudama
+                            color: window.textMain
+                            wrapMode: Text.Wrap
+                            font.pixelSize: 12
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            visible: chartAnalysisDialog.selectedCourse && chartAnalysisDialog.selectedCourse.warnings && chartAnalysisDialog.selectedCourse.warnings.length > 0
+                            text: chartAnalysisDialog.selectedCourse ? ("PARSER NOTES
+" + chartAnalysisDialog.selectedCourse.warnings.join("
+")) : ""
+                            color: window.muted
+                            wrapMode: Text.Wrap
+                            font.pixelSize: 10
+                        }
+                    }
+                }
+            }
+            Text {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                visible: !bridge.chartAnalysisBusy && chartAnalysisDialog.records.length === 0 && bridge.chartAnalysisError.length === 0
+                text: "No analysis results were returned. Check that this card still has an installed TJA file."
+                color: window.textSecondary
+                wrapMode: Text.Wrap
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                Text {
+                    Layout.fillWidth: true
+                    text: chartAnalysisDialog.records.length > 0
+                          ? chartAnalysisDialog.records.filter(function(item) { return item.cached }).length + " cached · "
+                            + chartAnalysisDialog.records.filter(function(item) { return !item.cached && !item.error }).length + " newly analyzed"
+                          : "Analysis is read-only; source TJA files are never modified."
+                    color: window.muted
+                    font.pixelSize: 9
+                }
+                FlatButton { text: "DONE"; accent: window.taikoYellow; onClicked: chartAnalysisDialog.close() }
+            }
+        }
+    }
+
     FileDialog {
         id: batchTextFileDialog
         title: "Open a plain-text song list"
@@ -1168,7 +1426,7 @@ ApplicationWindow {
                                 delegate: Rectangle {
                                     id: songCard
                                     width: songList.width - 8
-                                    height: Math.max(84, songInfoColumn.implicitHeight + 14)
+                                    height: Math.max(118, songInfoColumn.implicitHeight + 14)
                                     property var cardCategories: (model.categories && model.categories.length)
                                                                   ? model.categories : [model.category || "Other"]
                                     color: rowMouse.containsMouse ? "#10171d" : (index % 2 ? "#101010" : "#151515")
@@ -1369,6 +1627,12 @@ ApplicationWindow {
                                                 }
                                                 ToolTip.text: "Play this chart's associated WAV/OGG audio in your default Windows audio player"
                                                 ToolTip.visible: playHover.hovered
+                                            }
+                                            SongActionButton {
+                                                glyph: "◎"
+                                                accent: window.taikoYellow
+                                                ToolTip.text: "Analyze this chart's courses, note patterns and timing"
+                                                onClicked: bridge.analyzeChart(model.identity)
                                             }
                                         }
                                     }
@@ -1860,6 +2124,8 @@ ApplicationWindow {
                     restrictionWarning.open()
                 }
                 function onAudioSelectionRequested() { audioChoiceDialog.open() }
+                function onChartAnalysisRequested() { chartAnalysisDialog.refreshData(); chartAnalysisDialog.open() }
+                function onChartAnalysisChanged() { chartAnalysisDialog.refreshData() }
                 function onBatchInputLoaded(text) { batchPasteArea.text = text }
                 function onBatchImportReady() { batchReviewDialog.open() }
                 function onBatchImportCompleted() { batchReviewDialog.close() }

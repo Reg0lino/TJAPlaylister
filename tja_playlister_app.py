@@ -24,6 +24,7 @@ from PySide6.QtCore import (
 from PySide6.QtGui import QDesktopServices
 
 from tja_playlister_catalog import CatalogScanner, DEFAULT_SONGS_ROOT
+from tja_playlister_chart_dna import analyze_chart_paths
 from tja_playlister_batch import match_batch_titles, parse_batch_titles
 from tja_playlister_logic import (
     CATEGORY_OPTIONS, OTHER_CATEGORY, catalog_sort_key, move_list_item, normalize_search_query,
@@ -469,6 +470,31 @@ class BatchMatchWorker(QObject):
             self.failed.emit(str(exc))
 
 
+class ChartAnalysisWorker(QObject):
+    finished = Signal(list)
+    failed = Signal(str)
+    progress = Signal(int, int, str)
+
+    def __init__(self, paths: list[str], songs_root: Path, analysis_dir: Path):
+        super().__init__()
+        self.paths = list(paths)
+        self.songs_root = Path(songs_root)
+        self.analysis_dir = Path(analysis_dir)
+
+    @Slot()
+    def run(self):
+        try:
+            results = analyze_chart_paths(
+                self.paths,
+                self.songs_root,
+                self.analysis_dir,
+                progress_callback=self.progress.emit,
+            )
+            self.finished.emit(results)
+        except Exception as exc:
+            self.failed.emit(str(exc))
+
+
 class TJAPlaylisterBridge(QObject):
     statusChanged = Signal()
     warningRequested = Signal(str, str)
@@ -494,6 +520,8 @@ class TJAPlaylisterBridge(QObject):
     batchFilterChanged = Signal()
     searchResetRequested = Signal()
     filterControlsReset = Signal()
+    chartAnalysisChanged = Signal()
+    chartAnalysisRequested = Signal()
 
     def __init__(self, data_location: Path):
         super().__init__()
@@ -534,6 +562,14 @@ class TJAPlaylisterBridge(QObject):
         self._category_options = list(CATEGORY_OPTIONS)
         self._scan_thread: QThread | None = None
         self._scan_worker: QObject | None = None
+        self._chart_analysis_thread: QThread | None = None
+        self._chart_analysis_worker: QObject | None = None
+        self._chart_analysis_busy = False
+        self._chart_analysis_json = "[]"
+        self._chart_analysis_status = "No chart analyzed yet."
+        self._chart_analysis_error = ""
+        self._chart_analysis_progress = 0
+        self._chart_analysis_progress_total = 0
         self._load_saved_playlists()
 
     def _load_settings(self) -> None:
@@ -653,6 +689,31 @@ class TJAPlaylisterBridge(QObject):
     @Property(bool, notify=filtersChanged)
     def showSelected(self) -> bool:  # noqa: N802 - QML API
         return self.songs_proxy.show_selected
+
+    @Property(bool, notify=chartAnalysisChanged)
+    def chartAnalysisBusy(self) -> bool:  # noqa: N802 - QML API
+        return self._chart_analysis_busy
+
+    @Property(str, notify=chartAnalysisChanged)
+    def chartAnalysisJson(self) -> str:  # noqa: N802 - QML API
+        return self._chart_analysis_json
+
+    @Property(str, notify=chartAnalysisChanged)
+    def chartAnalysisStatus(self) -> str:  # noqa: N802 - QML API
+        return self._chart_analysis_status
+
+    @Property(str, notify=chartAnalysisChanged)
+    def chartAnalysisError(self) -> str:  # noqa: N802 - QML API
+        return self._chart_analysis_error
+
+    @Property(int, notify=chartAnalysisChanged)
+    def chartAnalysisProgress(self) -> int:  # noqa: N802 - QML API
+        return self._chart_analysis_progress
+
+    @Property(int, notify=chartAnalysisChanged)
+    def chartAnalysisProgressTotal(self) -> int:  # noqa: N802 - QML API
+        return self._chart_analysis_progress_total
+
 
     @Property(int, notify=batchFilterChanged)
     def batchMatchTotalCount(self) -> int:  # noqa: N802 - QML API
@@ -1007,6 +1068,93 @@ class TJAPlaylisterBridge(QObject):
             self._warn("SONG NOT IN CATALOG", "This chart is no longer in the current catalog. Refresh the library and try again.")
             return
         self._open_chart_folder(str(row.get("path") or ""))
+
+    @Slot(str)
+    def analyzeChart(self, identity: str):  # noqa: N802 - QML API
+        if self._chart_analysis_busy:
+            self._set_status("A CHART DNA analysis is already running.")
+            return
+        row = self.songs_source.row_for_identity(str(identity))
+        if not row:
+            self._warn("CHART NOT IN CATALOG", "Refresh the Songs library and try analyzing this chart again.")
+            return
+        raw_paths = row.get("paths") or [row.get("path")]
+        paths = []
+        seen = set()
+        for raw_path in raw_paths:
+            if not raw_path:
+                continue
+            path = Path(str(raw_path)).expanduser()
+            key = os.path.normcase(os.path.abspath(str(path))).casefold()
+            if key not in seen:
+                seen.add(key)
+                paths.append(str(path))
+        if not paths:
+            self._warn("TJA FILE NOT FOUND", "This catalog entry does not have a physical TJA path to analyze.")
+            return
+
+        self._chart_analysis_busy = True
+        self._chart_analysis_json = "[]"
+        self._chart_analysis_error = ""
+        self._chart_analysis_progress = 0
+        self._chart_analysis_progress_total = len(paths)
+        self._chart_analysis_status = "Preparing chart analysis…"
+        self.chartAnalysisChanged.emit()
+        self.chartAnalysisRequested.emit()
+
+        thread = QThread(self)
+        worker = ChartAnalysisWorker(
+            paths,
+            self._songs_root,
+            Path(__file__).resolve().parent / "tja_analysis",
+        )
+        worker.moveToThread(thread)
+        thread.started.connect(worker.run)
+        worker.progress.connect(self._on_chart_analysis_progress)
+        worker.finished.connect(self._on_chart_analysis_finished)
+        worker.failed.connect(self._on_chart_analysis_failed)
+        worker.finished.connect(thread.quit)
+        worker.failed.connect(thread.quit)
+        worker.finished.connect(worker.deleteLater)
+        worker.failed.connect(worker.deleteLater)
+        thread.finished.connect(thread.deleteLater)
+        thread.finished.connect(self._on_chart_analysis_thread_finished)
+        self._chart_analysis_thread = thread
+        self._chart_analysis_worker = worker
+        thread.start()
+
+    @Slot(int, int, str)
+    def _on_chart_analysis_progress(self, current: int, total: int, source_path: str) -> None:
+        self._chart_analysis_progress = int(current)
+        self._chart_analysis_progress_total = int(total)
+        self._chart_analysis_status = f"Analyzing {current:,} of {total:,}: {Path(source_path).name}"
+        self.chartAnalysisChanged.emit()
+
+    @Slot(list)
+    def _on_chart_analysis_finished(self, results: list) -> None:
+        self._chart_analysis_json = json.dumps(results, ensure_ascii=False, separators=(",", ":"))
+        self._chart_analysis_busy = False
+        errors = sum(bool(item.get("error")) for item in results)
+        successful = len(results) - errors
+        self._chart_analysis_status = (
+            f"{successful:,} chart file(s) ready; {errors:,} error(s)."
+            if errors else f"{successful:,} chart file(s) ready."
+        )
+        self.chartAnalysisChanged.emit()
+        self._set_status("CHART DNA analysis ready." if not errors else "CHART DNA analysis completed with file errors.")
+
+    @Slot(str)
+    def _on_chart_analysis_failed(self, message: str) -> None:
+        self._chart_analysis_error = str(message)
+        self._chart_analysis_busy = False
+        self._chart_analysis_status = "Chart analysis failed."
+        self.chartAnalysisChanged.emit()
+        self._set_status("CHART DNA analysis failed.")
+
+    @Slot()
+    def _on_chart_analysis_thread_finished(self) -> None:
+        self._chart_analysis_worker = None
+        self._chart_analysis_thread = None
 
     @Slot(int)
     def openPlaylistSongFolder(self, index: int):  # noqa: N802 - QML API
@@ -1637,3 +1785,8 @@ class TJAPlaylisterBridge(QObject):
             # The current scanner is finite and read-only; let it finish before
             # the application destroys its QObject tree.
             thread.wait(5000)
+        chart_thread = self._chart_analysis_thread
+        if chart_thread is not None and chart_thread.isRunning():
+            chart_thread.requestInterruption()
+            # Chart analysis is read-only and must finish before Qt teardown.
+            chart_thread.wait(5000)
