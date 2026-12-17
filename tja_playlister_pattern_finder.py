@@ -16,7 +16,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable, Mapping
 
-INDEX_SCHEMA_VERSION = 1
+INDEX_SCHEMA_VERSION = 2
 DENSITY_CALIBRATION_VERSION = 1
 BRANCH_ORDER = ("N", "E", "M")
 BRANCH_LABELS = {"N": "NORMAL", "E": "EXPERT", "M": "MASTER"}
@@ -203,6 +203,37 @@ def load_density_calibration(
         return None
 
 
+SPRINT8_TAG_FINDER_VERSION = 1
+
+
+def _tag_scope_rows(course: Mapping[str, Any]) -> dict[str, list[Mapping[str, Any]]]:
+    """Return derived tags keyed by the same common/branch labels as the index."""
+    sections = course.get("branch_sections") or []
+    continuation: list[str] = []
+    for section in sections:
+        branch = str(_mapping(section).get("continuation_clock_branch") or "M").upper()
+        if branch not in continuation:
+            continuation.append(branch)
+    common_label = (
+        "SHARED + " + " / ".join(continuation) + " CONTINUATION"
+        if sections else "FULL COURSE"
+    )
+    rows: dict[str, list[Mapping[str, Any]]] = {
+        common_label: [item for item in course.get("tags", []) if isinstance(item, Mapping)]
+    }
+    for section in sections:
+        section_data = _mapping(section)
+        section_index = section_data.get("index", "?")
+        branches = _mapping(section_data.get("branches"))
+        for branch_code in BRANCH_ORDER:
+            branch = _mapping(branches.get(branch_code))
+            if not branch:
+                continue
+            label = f"SECTION {section_index} · {BRANCH_LABELS[branch_code]}"
+            rows[label] = [item for item in branch.get("tags", []) if isinstance(item, Mapping)]
+    return rows
+
+
 def build_pattern_finder_index(results: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
     """Aggregate triple/quad signatures without merging physical chart copies.
 
@@ -219,6 +250,8 @@ def build_pattern_finder_index(results: Iterable[Mapping[str, Any]]) -> dict[str
     course_count = 0
     path_scope_count = 0
     total_pattern_occurrences = 0
+    tag_match_buckets: dict[tuple[str, str, str, str], dict[str, Any]] = {}
+    tag_buckets: dict[tuple[str, str], dict[str, Any]] = {}
     for result_value in results:
         result = dict(_mapping(result_value))
         total_files += 1
@@ -242,12 +275,58 @@ def build_pattern_finder_index(results: Iterable[Mapping[str, Any]]) -> dict[str
             course_index = course.get("course_index", course_position)
             course_name = str(course.get("course") or course.get("course_raw") or "Unknown")
             level = course.get("level")
+            tags_by_scope = _tag_scope_rows(course)
             for scope_label, metrics_value in _scope_rows(course):
                 metrics = _mapping(metrics_value)
                 streams = _mapping(metrics.get("streams"))
                 if not metrics:
                     continue
                 path_scope_count += 1
+                scope_tags = tags_by_scope.get(scope_label, [])
+                if scope_tags:
+                    tag_match_key = (
+                        relative_path.casefold(), str(course_index),
+                        course_name.casefold(), scope_label.casefold(),
+                    )
+                    tag_match = tag_match_buckets.get(tag_match_key)
+                    if tag_match is None:
+                        match_id = json.dumps(
+                            [relative_path, str(course_index), course_name, scope_label],
+                            ensure_ascii=False, separators=(",", ":"),
+                        )
+                        tag_match = {
+                            "match_id": match_id,
+                            "source_path": relative_path,
+                            "title": title,
+                            "artist": artist,
+                            "course": course_name,
+                            "course_index": course_index,
+                            "level": level,
+                            "scope": scope_label,
+                            "tags": {},
+                        }
+                        tag_match_buckets[tag_match_key] = tag_match
+                    for raw_tag in scope_tags:
+                        tag = _mapping(raw_tag)
+                        group = str(tag.get("group") or "Other")
+                        label = str(tag.get("label") or "")
+                        if not label:
+                            continue
+                        tag_key = (group, label)
+                        tag_match["tags"].setdefault(tag_key, {
+                            "group": group,
+                            "label": label,
+                            "reason": str(tag.get("reason") or ""),
+                            "evidence": dict(_mapping(tag.get("evidence"))),
+                        })
+                        tag_bucket = tag_buckets.setdefault(tag_key, {
+                            "group": group,
+                            "label": label,
+                            "match_ids": set(),
+                            "source_paths": set(),
+                        })
+                        tag_bucket["match_ids"].add(tag_match_key)
+                        tag_bucket["source_paths"].add(relative_path.casefold())
                 density_value = _finite_number(_mapping(metrics.get("density")).get("average_nps"))
                 if density_value is not None and density_value > 0:
                     density_values.append(density_value)
@@ -339,6 +418,33 @@ def build_pattern_finder_index(results: Iterable[Mapping[str, Any]]) -> dict[str
         str(row["signature"]),
     ))
 
+    tag_matches: list[dict[str, Any]] = []
+    for bucket in tag_match_buckets.values():
+        row = dict(bucket)
+        row["tags"] = sorted(
+            row["tags"].values(), key=lambda tag: (str(tag["group"]).casefold(), str(tag["label"]).casefold())
+        )
+        tag_matches.append(row)
+    tag_matches.sort(key=lambda row: (
+        str(row.get("title") or "").casefold(),
+        str(row.get("source_path") or "").casefold(),
+        str(row.get("course_index", 0)),
+        str(row.get("scope") or "").casefold(),
+    ))
+    tag_catalog = [
+        {
+            "group": bucket["group"],
+            "label": bucket["label"],
+            "match_count": len(bucket["match_ids"]),
+            "chart_count": len(bucket["source_paths"]),
+        }
+        for bucket in tag_buckets.values()
+    ]
+    tag_catalog.sort(key=lambda row: (
+        -int(row["chart_count"]), -int(row["match_count"]),
+        str(row["group"]).casefold(), str(row["label"]).casefold(),
+    ))
+
     calibration = _calibrate_density_values(density_values)
     return {
         "schema_version": INDEX_SCHEMA_VERSION,
@@ -351,10 +457,14 @@ def build_pattern_finder_index(results: Iterable[Mapping[str, Any]]) -> dict[str
             "path_scope_count": path_scope_count,
             "pattern_count": len(patterns),
             "total_pattern_occurrences": total_pattern_occurrences,
+            "tag_count": len(tag_catalog),
+            "tag_match_count": len(tag_matches),
         },
         "density_calibration": calibration,
         "errors": error_rows[:200],
         "patterns": patterns,
+        "tag_catalog": tag_catalog,
+        "tag_matches": tag_matches,
     }
 
 

@@ -13,8 +13,8 @@ class PatternFinderScopeUiContractTests(unittest.TestCase):
         cls.finder = (root / "tja_playlister_pattern_finder.py").read_text(encoding="utf-8")
 
     def test_pattern_finder_dialog_is_size_constrained_and_scrollable(self):
-        self.assertIn("width: Math.min(1050, window.width - 36)", self.qml)
-        self.assertIn("height: Math.min(660, window.height - 64)", self.qml)
+        self.assertIn("width: Math.min(1240, window.width - 96)", self.qml)
+        self.assertIn("height: Math.min(900, window.height - 48)", self.qml)
         self.assertIn("contentItem: ScrollView", self.qml)
         self.assertIn("id: patternFinderScroll", self.qml)
 

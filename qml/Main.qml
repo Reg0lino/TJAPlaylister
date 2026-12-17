@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+// SPRINT8_TAG_FINDER_VERSION = 1
 import QtQuick.Dialogs
 
 ApplicationWindow {
@@ -191,9 +192,10 @@ ApplicationWindow {
         modal: true
         title: "PATTERN FINDER"
         anchors.centerIn: parent
-        width: Math.min(1050, window.width - 36)
-        height: Math.min(660, window.height - 64)
-        padding: 8
+        width: Math.min(1240, window.width - 96)
+        height: Math.min(900, window.height - 48)
+        padding: 14
+        // SPRINT8_PATTERN_FINDER_LAYOUT_VERSION = 1
         property var indexData: ({})
         property string selectedPatternKey: ""
         property int kindIndex: 0
@@ -310,10 +312,11 @@ ApplicationWindow {
             clip: true
             contentWidth: availableWidth
             ScrollBar.vertical.policy: ScrollBar.AsNeeded
+            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
 
             ColumnLayout {
                 width: patternFinderScroll.availableWidth
-                spacing: 9
+                spacing: 14
 
             RowLayout {
                 Layout.fillWidth: true
@@ -321,13 +324,14 @@ ApplicationWindow {
                     Layout.fillWidth: true
                     text: "CROSS-CHART NOTE PATTERNS"
                     color: window.taikoYellow
-                    font.pixelSize: 13
+                    font.pixelSize: Math.round(16 * window.baseFontScale)
                     font.bold: true
                     font.letterSpacing: 1
                 }
                 FlatButton {
                     text: bridge.patternFinderBusy ? "ANALYZING…" : (patternFinderDialog.scopeIndex === 3 ? "ANALYZE FULL LIBRARY" : "RUN FOCUSED ANALYSIS")
                     accent: window.taikoYellow
+                    Layout.preferredHeight: 42
                     enabled: !bridge.patternFinderBusy && !bridge.chartAnalysisBusy && !bridge.isBusy && patternFinderDialog.scopeHasTracks()
                     ToolTip.text: "Analyze only the selected scope. Full-library analysis is an explicit choice; unchanged files reuse their cached JSON."
                     onClicked: {
@@ -341,10 +345,13 @@ ApplicationWindow {
             RowLayout {
                 Layout.fillWidth: true
                 spacing: 8
-                Text { text: "SCAN SCOPE"; color: window.taikoYellow; font.bold: true; font.pixelSize: 10 }
+                Text { text: "SCAN SCOPE"; color: window.taikoYellow; font.bold: true; font.pixelSize: Math.round(13 * window.baseFontScale) }
                 ComboBox {
                     id: patternScopeCombo
                     Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    Layout.preferredHeight: 42
+                    font.pixelSize: Math.round(13 * window.baseFontScale)
                     model: [
                         "SELECTED PLAYLIST TRACKS · " + bridge.playlistSelectedCount,
                         "CURRENT PLAYLIST · " + playlistList.count,
@@ -361,7 +368,7 @@ ApplicationWindow {
                 Text {
                     text: patternFinderDialog.scopeIndex === 3 ? "Full scan" : "Focused scan"
                     color: patternFinderDialog.scopeIndex === 3 ? window.taikoRed : window.blue
-                    font.pixelSize: 9
+                    font.pixelSize: Math.round(11 * window.baseFontScale)
                     font.bold: true
                 }
             }
@@ -382,7 +389,7 @@ ApplicationWindow {
                 Layout.fillWidth: true
                 text: bridge.patternFinderStatus
                 color: window.textSecondary
-                font.pixelSize: 10
+                font.pixelSize: Math.round(12 * window.baseFontScale)
                 wrapMode: Text.WordWrap
             }
             Text {
@@ -390,15 +397,17 @@ ApplicationWindow {
                 visible: bridge.patternFinderError.length > 0
                 text: bridge.patternFinderError
                 color: window.taikoRed
-                font.pixelSize: 10
+                font.pixelSize: Math.round(12 * window.baseFontScale)
                 wrapMode: Text.WordWrap
             }
 
             RowLayout {
                 Layout.fillWidth: true
-                spacing: 8
+                spacing: 10
                 ComboBox {
-                    Layout.preferredWidth: 150
+                    Layout.preferredWidth: 170
+                    Layout.preferredHeight: 42
+                    font.pixelSize: Math.round(13 * window.baseFontScale)
                     model: ["TRIPLES", "QUADS", "ALL"]
                     currentIndex: patternFinderDialog.kindIndex
                     onActivated: function(index) {
@@ -415,8 +424,9 @@ ApplicationWindow {
                     color: window.textMain
                     selectionColor: window.taikoRed
                     selectedTextColor: "#FFFFFF"
-                    font.pixelSize: 12
-                    padding: 9
+                    font.pixelSize: Math.round(14 * window.baseFontScale)
+                    padding: 12
+                    Layout.preferredHeight: 42
                     background: Rectangle { color: "#101010"; border.color: window.line; border.width: 1 }
                     onTextChanged: {
                         const rows = patternFinderDialog.visiblePatterns()
@@ -426,52 +436,88 @@ ApplicationWindow {
                 }
             }
 
-            RowLayout {
+            ColumnLayout {
+                id: patternFinderBody
                 Layout.fillWidth: true
-                Layout.preferredHeight: Math.min(360, Math.max(240, window.height * 0.43))
-                Layout.minimumHeight: 240
-                spacing: 10
+                Layout.minimumWidth: 0
+                spacing: 12
 
                 Rectangle {
-                    Layout.preferredWidth: 315
-                    Layout.minimumWidth: 250
-                    Layout.fillHeight: true
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    Layout.preferredHeight: 190
                     color: "#090909"
                     border.color: window.line
                     border.width: 1
                     ColumnLayout {
                         anchors.fill: parent
-                        anchors.margins: 8
-                        spacing: 6
+                        anchors.margins: 12
+                        spacing: 8
                         RowLayout {
                             Layout.fillWidth: true
-                            Text { text: "PATTERN SIGNATURES"; color: window.taikoYellow; font.bold: true; font.pixelSize: 10 }
-                            Item { Layout.fillWidth: true }
-                            Text { text: patternFinderDialog.visiblePatterns().length.toLocaleString(Qt.locale(), 'f', 0); color: window.muted; font.pixelSize: 9 }
+                            Text {
+                                Layout.fillWidth: true
+                                text: "PATTERN SIGNATURES"
+                                color: window.taikoYellow
+                                font.bold: true
+                                font.pixelSize: Math.round(14 * window.baseFontScale)
+                                font.letterSpacing: 0.6
+                            }
+                            Text {
+                                text: patternFinderDialog.visiblePatterns().length.toLocaleString(Qt.locale(), 'f', 0) + " FOUND"
+                                color: window.muted
+                                font.pixelSize: Math.round(12 * window.baseFontScale)
+                            }
                         }
                         ListView {
                             id: patternFinderList
                             Layout.fillWidth: true
                             Layout.fillHeight: true
+                            Layout.minimumHeight: 110
                             clip: true
-                            spacing: 3
+                            spacing: 5
                             model: patternFinderDialog.visiblePatterns()
                             delegate: Rectangle {
                                 width: patternFinderList.width
-                                height: 48
+                                height: 54
                                 color: patternFinderDialog.patternKey(modelData) === patternFinderDialog.selectedPatternKey ? "#292217" : "#141414"
                                 border.color: patternFinderDialog.patternKey(modelData) === patternFinderDialog.selectedPatternKey ? window.taikoYellow : window.line
                                 border.width: 1
                                 RowLayout {
                                     anchors.fill: parent
-                                    anchors.leftMargin: 9
-                                    anchors.rightMargin: 8
-                                    Text { text: modelData.kind === "Triples" ? "TRI" : "QUAD"; color: window.muted; font.bold: true; font.pixelSize: 9 }
-                                    Text { Layout.fillWidth: true; text: modelData.signature; color: window.textMain; font.bold: true; font.pixelSize: 13 }
+                                    anchors.leftMargin: 12
+                                    anchors.rightMargin: 12
+                                    spacing: 12
+                                    Text {
+                                        text: modelData.kind === "Triples" ? "TRI" : "QUAD"
+                                        color: window.muted
+                                        font.bold: true
+                                        font.pixelSize: Math.round(11 * window.baseFontScale)
+                                    }
+                                    Text {
+                                        Layout.fillWidth: true
+                                        Layout.minimumWidth: 0
+                                        text: modelData.signature
+                                        color: window.textMain
+                                        font.bold: true
+                                        font.pixelSize: Math.round(16 * window.baseFontScale)
+                                        elide: Text.ElideRight
+                                    }
                                     Column {
-                                        spacing: 1
-                                        Text { text: "× " + Number(modelData.count || 0).toLocaleString(Qt.locale(), 'f', 0); color: window.taikoYellow; font.bold: true; font.pixelSize: 11; horizontalAlignment: Text.AlignRight }
-                                        Text { text: modelData.chart_count + " charts"; color: window.muted; font.pixelSize: 9; horizontalAlignment: Text.AlignRight }
+                                        spacing: 2
+                                        Text {
+                                            text: "× " + Number(modelData.count || 0).toLocaleString(Qt.locale(), 'f', 0)
+                                            color: window.taikoYellow
+                                            font.bold: true
+                                            font.pixelSize: Math.round(13 * window.baseFontScale)
+                                            horizontalAlignment: Text.AlignRight
+                                        }
+                                        Text {
+                                            text: modelData.chart_count + " charts"
+                                            color: window.muted
+                                            font.pixelSize: Math.round(11 * window.baseFontScale)
+                                            horizontalAlignment: Text.AlignRight
+                                        }
                                     }
                                 }
                                 TapHandler {
@@ -486,43 +532,177 @@ ApplicationWindow {
                             text: bridge.patternFinderBusy ? "Building the pattern index…" : "No signatures match this filter. Choose a scan scope and run analysis."
                             color: window.muted
                             wrapMode: Text.WordWrap
-                            font.pixelSize: 10
+                            font.pixelSize: Math.round(12 * window.baseFontScale)
                         }
                     }
                 }
 
                 Rectangle {
                     Layout.fillWidth: true
-                    Layout.fillHeight: true
+                    Layout.minimumWidth: 0
+                    Layout.preferredHeight: 430
                     color: "#090909"
                     border.color: window.line
                     border.width: 1
                     ColumnLayout {
                         anchors.fill: parent
-                        anchors.margins: 10
-                        spacing: 7
+                        anchors.margins: 12
+                        spacing: 9
                         Text {
                             Layout.fillWidth: true
+                            Layout.minimumWidth: 0
                             text: patternFinderDialog.selectedPattern()
                                   ? patternFinderDialog.selectedPattern().kind.toUpperCase() + "  ·  " + patternFinderDialog.selectedPattern().signature
                                   : "SELECT A PATTERN"
                             color: window.taikoYellow
                             font.bold: true
-                            font.pixelSize: 14
+                            font.pixelSize: Math.round(17 * window.baseFontScale)
+                            elide: Text.ElideRight
                         }
                         Text {
                             Layout.fillWidth: true
+                            Layout.minimumWidth: 0
                             visible: patternFinderDialog.selectedPattern() !== null
                             text: patternFinderDialog.selectedPattern()
                                   ? Number(patternFinderDialog.selectedPattern().count || 0).toLocaleString(Qt.locale(), 'f', 0) + " total occurrences across "
                                     + patternFinderDialog.selectedPattern().chart_count + " physical chart file(s) · "
                                     + patternFinderDialog.selectedPattern().match_count + " course/path match(es)"
-                                  : "The full library pattern index is created by ANALYZE LIBRARY."
+                                  : "Choose a signature above to inspect its matching charts."
                             color: window.textSecondary
-                            font.pixelSize: 10
+                            font.pixelSize: Math.round(13 * window.baseFontScale)
                             wrapMode: Text.WordWrap
                         }
                         Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: window.line }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 8
+                            Text {
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                text: "MATCHING CHART PATHS · " + patternFinderDialog.visibleMatchPaths().length
+                                color: window.taikoYellow
+                                font.bold: true
+                                font.pixelSize: Math.round(13 * window.baseFontScale)
+                            }
+                            FlatButton {
+                                text: "SELECT ALL"
+                                accent: window.blue
+                                quiet: true
+                                enabled: patternFinderDialog.visibleMatchPaths().length > 0
+                                onClicked: patternFinderDialog.selectAllVisibleMatches()
+                            }
+                            FlatButton {
+                                text: "CLEAR"
+                                accent: window.line
+                                quiet: true
+                                enabled: patternFinderDialog.selectedMatchPaths.length > 0
+                                onClicked: patternFinderDialog.clearMatchSelection()
+                            }
+                            FlatButton {
+                                text: "ADD " + patternFinderDialog.selectedMatchPaths.length + " TO PLAYLIST"
+                                accent: window.taikoYellow
+                                enabled: patternFinderDialog.selectedMatchPaths.length > 0
+                                         && !bridge.patternFinderBusy && !bridge.chartAnalysisBusy && !bridge.isBusy
+                                onClicked: {
+                                    const completed = bridge.addPatternFinderMatches(JSON.stringify(patternFinderDialog.selectedMatchPaths))
+                                    if (completed)
+                                        patternFinderDialog.clearMatchSelection()
+                                }
+                            }
+                        }
+                        ListView {
+                            id: patternMatchesList
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            Layout.minimumHeight: 250
+                            clip: true
+                            spacing: 7
+                            model: patternFinderDialog.selectedPattern() ? patternFinderDialog.selectedPattern().charts : []
+                            delegate: Rectangle {
+                                width: patternMatchesList.width
+                                height: matchColumn.implicitHeight + 22
+                                color: patternFinderDialog.isMatchSelected(modelData.source_path) ? "#211c10" : "#151515"
+                                border.color: patternFinderDialog.isMatchSelected(modelData.source_path) ? window.taikoYellow : window.line
+                                border.width: 1
+                                ColumnLayout {
+                                    id: matchColumn
+                                    anchors.fill: parent
+                                    anchors.margins: 11
+                                    spacing: 5
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        Text {
+                                            Layout.fillWidth: true
+                                            Layout.minimumWidth: 0
+                                            text: modelData.title + (modelData.artist ? "  ·  " + modelData.artist : "")
+                                            color: window.textBright
+                                            font.bold: true
+                                            font.pixelSize: Math.round(14 * window.baseFontScale)
+                                            elide: Text.ElideRight
+                                        }
+                                        Text {
+                                            text: "× " + Number(modelData.count || 0).toLocaleString(Qt.locale(), 'f', 0)
+                                            color: window.taikoYellow
+                                            font.bold: true
+                                            font.pixelSize: Math.round(13 * window.baseFontScale)
+                                        }
+                                    }
+                                    Text {
+                                        Layout.fillWidth: true
+                                        Layout.minimumWidth: 0
+                                        text: String(modelData.course || "Unknown") + (modelData.level === null || modelData.level === undefined ? "" : "  LV " + modelData.level)
+                                              + "  ·  " + modelData.scope
+                                        color: window.textSecondary
+                                        font.pixelSize: Math.round(12 * window.baseFontScale)
+                                        wrapMode: Text.WordWrap
+                                    }
+                                    Text {
+                                        Layout.fillWidth: true
+                                        Layout.minimumWidth: 0
+                                        text: modelData.source_path
+                                        color: window.muted
+                                        font.pixelSize: Math.round(11 * window.baseFontScale)
+                                        wrapMode: Text.WrapAnywhere
+                                    }
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        Text {
+                                            Layout.fillWidth: true
+                                            Layout.minimumWidth: 0
+                                            text: "SAMPLE POSITIONS  " + (modelData.sample_occurrences || []).map(function(item) {
+                                                return "M" + item.start_measure + " · S" + item.start_slot
+                                            }).join("   ")
+                                            color: window.textSecondary
+                                            font.pixelSize: Math.round(11 * window.baseFontScale)
+                                            wrapMode: Text.WordWrap
+                                        }
+                                        FlatButton {
+                                            text: patternFinderDialog.isMatchSelected(modelData.source_path) ? "SELECTED" : "SELECT"
+                                            accent: window.taikoYellow
+                                            quiet: true
+                                            onClicked: patternFinderDialog.toggleMatch(modelData.source_path)
+                                        }
+                                        FlatButton {
+                                            text: "OPEN FOLDER"
+                                            accent: window.blue
+                                            quiet: true
+                                            onClicked: bridge.openPatternChartFolder(modelData.source_path)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            visible: patternFinderDialog.selectedPattern() !== null && patternFinderDialog.selectedPattern().charts.length === 0
+                            text: "No chart-path matches are available for this signature."
+                            color: window.muted
+                            font.pixelSize: Math.round(12 * window.baseFontScale)
+                        }
+                    }
+                }
+            }
+            Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: window.line }
                         RowLayout {
                             Layout.fillWidth: true
                             Text {
@@ -674,7 +854,7 @@ ApplicationWindow {
                     Layout.fillWidth: true
                     text: "Only the chosen scope is analyzed. Playlist/catalog selections do not change playlist order; focused density profiles never overwrite saved library cut-offs."
                     color: window.muted
-                    font.pixelSize: 9
+                    font.pixelSize: Math.round(11 * window.baseFontScale)
                     wrapMode: Text.WordWrap
                 }
                 FlatButton { text: "DONE"; accent: window.taikoYellow; onClicked: patternFinderDialog.close() }
@@ -682,6 +862,504 @@ ApplicationWindow {
             }
         }
         onOpened: { chooseDefaultScope(); refreshData() }
+    }
+
+    Dialog {
+        id: tagFinderDialog
+        modal: true
+        title: "CHART DNA TAG FINDER"
+        anchors.centerIn: parent
+        width: Math.min(1080, window.width - 36)
+        height: Math.min(700, window.height - 64)
+        padding: 8
+        property var indexData: ({})
+        property var selectedTagKeys: []
+        property var selectedMatchPaths: []
+        property int scopeIndex: 0
+        property int matchModeIndex: 0
+
+        function scopeCode() {
+            return ["playlist_selected", "playlist_all", "catalog_selected", "library"][scopeIndex] || "playlist_selected"
+        }
+
+        function chooseDefaultScope() {
+            if (bridge.playlistSelectedCount > 0)
+                scopeIndex = 0
+            else if (playlistList.count > 0)
+                scopeIndex = 1
+            else if (bridge.selectedCount > 0)
+                scopeIndex = 2
+            else
+                scopeIndex = 0
+        }
+
+        function scopeHasTracks() {
+            if (scopeIndex === 0) return bridge.playlistSelectedCount > 0
+            if (scopeIndex === 1) return playlistList.count > 0
+            if (scopeIndex === 2) return bridge.selectedCount > 0
+            return bridge.songCount > 0
+        }
+
+        function tagKey(item) {
+            return String(item.group || "Other") + "|" + String(item.label || "")
+        }
+
+        function refreshData() {
+            try {
+                indexData = JSON.parse(bridge.patternFinderJson || "{}")
+            } catch (error) {
+                indexData = ({})
+            }
+            const available = indexData.tag_catalog || []
+            const valid = []
+            for (let i = 0; i < selectedTagKeys.length; i++) {
+                if (available.some(function(item) { return tagKey(item) === selectedTagKeys[i] }))
+                    valid.push(selectedTagKeys[i])
+            }
+            selectedTagKeys = valid
+        }
+
+        function visibleTags() {
+            const rows = indexData.tag_catalog || []
+            const query = tagSearchField.text.trim().toUpperCase()
+            const group = tagGroupCombo.currentIndex > 0 ? tagGroupCombo.currentText : ""
+            return rows.filter(function(item) {
+                const groupMatches = !group || String(item.group || "").toUpperCase() === group
+                const textMatches = !query || (String(item.label || "").toUpperCase().indexOf(query) >= 0
+                    || String(item.group || "").toUpperCase().indexOf(query) >= 0)
+                return groupMatches && textMatches
+            })
+        }
+
+        function toggleTag(key) {
+            const next = selectedTagKeys.slice(0)
+            const index = next.indexOf(key)
+            if (index >= 0)
+                next.splice(index, 1)
+            else
+                next.push(key)
+            selectedTagKeys = next
+            selectedMatchPaths = []
+        }
+
+        function clearTags() {
+            selectedTagKeys = []
+            selectedMatchPaths = []
+        }
+
+        function tagIsSelected(item) {
+            return selectedTagKeys.indexOf(tagKey(item)) >= 0
+        }
+
+        function matchingRows() {
+            if (!selectedTagKeys.length)
+                return []
+            const rows = indexData.tag_matches || []
+            return rows.filter(function(row) {
+                const rowKeys = (row.tags || []).map(function(item) { return tagKey(item) })
+                let hits = 0
+                for (let i = 0; i < selectedTagKeys.length; i++) {
+                    if (rowKeys.indexOf(selectedTagKeys[i]) >= 0)
+                        hits++
+                }
+                return matchModeIndex === 0 ? hits > 0 : hits === selectedTagKeys.length
+            })
+        }
+
+        function matchingTagsForRow(row) {
+            const tags = row.tags || []
+            return tags.filter(function(item) { return selectedTagKeys.indexOf(tagKey(item)) >= 0 })
+        }
+
+        function reasonsForRow(row) {
+            return matchingTagsForRow(row).map(function(item) {
+                return item.label + ": " + item.reason + "  Evidence: " + JSON.stringify(item.evidence || ({}))
+            }).join("\n")
+        }
+
+        function visibleMatchPaths() {
+            const rows = matchingRows()
+            const paths = []
+            for (let i = 0; i < rows.length; i++) {
+                const path = String(rows[i].source_path || "")
+                if (path && paths.indexOf(path) < 0)
+                    paths.push(path)
+            }
+            return paths
+        }
+
+        function toggleMatch(path) {
+            const value = String(path || "")
+            if (!value)
+                return
+            const next = selectedMatchPaths.slice(0)
+            const index = next.indexOf(value)
+            if (index >= 0)
+                next.splice(index, 1)
+            else
+                next.push(value)
+            selectedMatchPaths = next
+        }
+
+        function selectAllMatches() {
+            selectedMatchPaths = visibleMatchPaths()
+        }
+
+        function clearMatchSelection() {
+            selectedMatchPaths = []
+        }
+
+        background: Rectangle { color: "#050505"; border.color: window.blue; border.width: 1; radius: 0 }
+        contentItem: ScrollView {
+            id: tagFinderScroll
+            anchors.fill: parent
+            clip: true
+            contentWidth: availableWidth
+            ScrollBar.vertical.policy: ScrollBar.AsNeeded
+            ColumnLayout {
+                width: tagFinderScroll.availableWidth
+                spacing: 9
+                RowLayout {
+                    Layout.fillWidth: true
+                    Text {
+                        Layout.fillWidth: true
+                        text: "CHART DNA / TAG FINDER"
+                        color: window.blue
+                        font.pixelSize: 14
+                        font.bold: true
+                        font.letterSpacing: 1
+                    }
+                    FlatButton {
+                        text: bridge.patternFinderBusy ? "ANALYZING…" : (tagFinderDialog.scopeIndex === 3 ? "ANALYZE FULL LIBRARY" : "RUN FOCUSED ANALYSIS")
+                        accent: window.blue
+                        enabled: !bridge.patternFinderBusy && !bridge.chartAnalysisBusy && !bridge.isBusy && tagFinderDialog.scopeHasTracks()
+                        ToolTip.text: "Reuse cached CHART DNA results and build the tag index for the selected scope."
+                        onClicked: {
+                            tagFinderDialog.clearMatchSelection()
+                            bridge.runPatternFinder(tagFinderDialog.scopeCode())
+                        }
+                    }
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    Text { text: "SCAN SCOPE"; color: window.blue; font.bold: true; font.pixelSize: 10 }
+                    ComboBox {
+                        Layout.fillWidth: true
+                        model: [
+                            "SELECTED PLAYLIST TRACKS · " + bridge.playlistSelectedCount,
+                            "CURRENT PLAYLIST · " + playlistList.count,
+                            "SELECTED CATALOG TRACKS · " + bridge.selectedCount,
+                            "ENTIRE LIBRARY · " + bridge.songCount
+                        ]
+                        currentIndex: tagFinderDialog.scopeIndex
+                        enabled: !bridge.patternFinderBusy
+                        onActivated: function(index) {
+                            tagFinderDialog.scopeIndex = index
+                            tagFinderDialog.clearMatchSelection()
+                        }
+                    }
+                    Text {
+                        text: tagFinderDialog.scopeIndex === 3 ? "Full scan" : "Focused scan"
+                        color: tagFinderDialog.scopeIndex === 3 ? window.taikoRed : window.blue
+                        font.pixelSize: 9
+                        font.bold: true
+                    }
+                }
+                Rectangle {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 4
+                    color: "#202020"
+                    Rectangle {
+                        height: parent.height
+                        width: bridge.patternFinderProgressTotal > 0
+                               ? parent.width * Math.min(1, bridge.patternFinderProgress / bridge.patternFinderProgressTotal) : 0
+                        color: window.blue
+                    }
+                }
+                Text {
+                    Layout.fillWidth: true
+                    text: bridge.patternFinderStatus
+                    color: window.textSecondary
+                    font.pixelSize: 10
+                    wrapMode: Text.WordWrap
+                }
+                Text {
+                    Layout.fillWidth: true
+                    visible: bridge.patternFinderError.length > 0
+                    text: bridge.patternFinderError
+                    color: window.taikoRed
+                    font.pixelSize: 10
+                    wrapMode: Text.WordWrap
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+                    ComboBox {
+                        id: tagGroupCombo
+                        Layout.preferredWidth: 170
+                        model: ["ALL GROUPS", "RHYTHM", "STREAMS", "DENSITY", "NOTES", "MECHANICS"]
+                    }
+                    TextField {
+                        id: tagSearchField
+                        Layout.fillWidth: true
+                        placeholderText: "Filter tag names or groups…"
+                        color: window.textMain
+                        selectionColor: window.taikoRed
+                        selectedTextColor: "#FFFFFF"
+                        font.pixelSize: 11
+                        padding: 8
+                        background: Rectangle { color: "#101010"; border.color: window.line; border.width: 1 }
+                    }
+                    ComboBox {
+                        id: tagMatchModeCombo
+                        Layout.preferredWidth: 180
+                        model: ["ANY SELECTED TAG", "ALL SELECTED TAGS"]
+                        currentIndex: tagFinderDialog.matchModeIndex
+                        onActivated: function(index) {
+                            tagFinderDialog.matchModeIndex = index
+                            tagFinderDialog.clearMatchSelection()
+                        }
+                    }
+                    FlatButton {
+                        text: "CLEAR TAGS"
+                        accent: window.line
+                        quiet: true
+                        enabled: tagFinderDialog.selectedTagKeys.length > 0
+                        onClicked: tagFinderDialog.clearTags()
+                    }
+                }
+                Text {
+                    Layout.fillWidth: true
+                    text: tagFinderDialog.matchModeIndex === 0
+                        ? "ANY: a course/branch match qualifies when it has at least one selected tag."
+                        : "ALL: every selected tag must occur together on the same course/branch path."
+                    color: window.muted
+                    font.pixelSize: 9
+                    wrapMode: Text.WordWrap
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: Math.min(390, Math.max(250, window.height * 0.45))
+                    Layout.minimumHeight: 250
+                    spacing: 10
+                    Rectangle {
+                        Layout.preferredWidth: 300
+                        Layout.minimumWidth: 245
+                        Layout.fillHeight: true
+                        color: "#090909"
+                        border.color: window.line
+                        border.width: 1
+                        ColumnLayout {
+                            anchors.fill: parent
+                            anchors.margins: 8
+                            spacing: 6
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Text { Layout.fillWidth: true; text: "AVAILABLE TAGS"; color: window.blue; font.bold: true; font.pixelSize: 10 }
+                                Text { text: tagFinderDialog.selectedTagKeys.length + " SELECTED"; color: window.muted; font.pixelSize: 9 }
+                            }
+                            ListView {
+                                id: tagFinderList
+                                Layout.fillWidth: true
+                                Layout.fillHeight: true
+                                clip: true
+                                spacing: 3
+                                model: tagFinderDialog.visibleTags()
+                                delegate: Rectangle {
+                                    width: tagFinderList.width
+                                    height: 42
+                                    color: tagFinderDialog.tagIsSelected(modelData) ? "#17202a" : "#141414"
+                                    border.color: tagFinderDialog.tagIsSelected(modelData) ? window.blue : window.line
+                                    border.width: 1
+                                    RowLayout {
+                                        anchors.fill: parent
+                                        anchors.leftMargin: 8
+                                        anchors.rightMargin: 7
+                                        spacing: 5
+                                        ColumnLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 1
+                                            Text { text: modelData.label; color: window.textMain; font.bold: true; font.pixelSize: 11; elide: Text.ElideRight; Layout.fillWidth: true }
+                                            Text { text: String(modelData.group || "OTHER").toUpperCase(); color: window.muted; font.pixelSize: 8 }
+                                        }
+                                        Column {
+                                            spacing: 1
+                                            Text { text: Number(modelData.chart_count || 0).toLocaleString(Qt.locale(), 'f', 0) + " charts"; color: window.blue; font.pixelSize: 9; horizontalAlignment: Text.AlignRight }
+                                            Text { text: Number(modelData.match_count || 0).toLocaleString(Qt.locale(), 'f', 0) + " matches"; color: window.muted; font.pixelSize: 8; horizontalAlignment: Text.AlignRight }
+                                        }
+                                    }
+                                    TapHandler { acceptedButtons: Qt.LeftButton; onTapped: tagFinderDialog.toggleTag(tagFinderDialog.tagKey(modelData)) }
+                                }
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                visible: tagFinderDialog.visibleTags().length === 0
+                                text: bridge.patternFinderBusy ? "Building the tag index…" : "No tags match this filter. Run analysis for the selected scope."
+                                color: window.muted
+                                font.pixelSize: 9
+                                wrapMode: Text.WordWrap
+                            }
+                        }
+                    }
+                    Rectangle {
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        color: "#090909"
+                        border.color: window.line
+                        border.width: 1
+                        ColumnLayout {
+                            anchors.fill: parent
+                            anchors.margins: 8
+                            spacing: 6
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: "MATCHING COURSE / BRANCH PATHS · " + tagFinderDialog.matchingRows().length
+                                    color: window.blue
+                                    font.bold: true
+                                    font.pixelSize: 10
+                                }
+                                FlatButton {
+                                    text: "SELECT ALL"
+                                    accent: window.blue
+                                    quiet: true
+                                    enabled: tagFinderDialog.visibleMatchPaths().length > 0
+                                    onClicked: tagFinderDialog.selectAllMatches()
+                                }
+                                FlatButton {
+                                    text: "CLEAR"
+                                    accent: window.line
+                                    quiet: true
+                                    enabled: tagFinderDialog.selectedMatchPaths.length > 0
+                                    onClicked: tagFinderDialog.clearMatchSelection()
+                                }
+                                FlatButton {
+                                    text: "ADD " + tagFinderDialog.selectedMatchPaths.length + " TO PLAYLIST"
+                                    accent: window.taikoYellow
+                                    enabled: tagFinderDialog.selectedMatchPaths.length > 0
+                                             && !bridge.patternFinderBusy && !bridge.chartAnalysisBusy && !bridge.isBusy
+                                    onClicked: {
+                                        const completed = bridge.addPatternFinderMatches(JSON.stringify(tagFinderDialog.selectedMatchPaths))
+                                        if (completed)
+                                            tagFinderDialog.clearMatchSelection()
+                                    }
+                                }
+                            }
+                            ListView {
+                                id: tagMatchesList
+                                Layout.fillWidth: true
+                                Layout.fillHeight: true
+                                clip: true
+                                spacing: 5
+                                model: tagFinderDialog.matchingRows()
+                                delegate: Rectangle {
+                                    width: tagMatchesList.width
+                                    height: tagMatchColumn.implicitHeight + 16
+                                    color: tagFinderDialog.selectedMatchPaths.indexOf(String(modelData.source_path || "")) >= 0 ? "#17202a" : "#151515"
+                                    border.color: tagFinderDialog.selectedMatchPaths.indexOf(String(modelData.source_path || "")) >= 0 ? window.blue : window.line
+                                    border.width: 1
+                                    ColumnLayout {
+                                        id: tagMatchColumn
+                                        anchors.fill: parent
+                                        anchors.margins: 8
+                                        spacing: 3
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            Text {
+                                                Layout.fillWidth: true
+                                                text: String(modelData.title || modelData.source_path) + (modelData.artist ? "  ·  " + modelData.artist : "")
+                                                color: window.textBright
+                                                font.bold: true
+                                                font.pixelSize: 11
+                                                elide: Text.ElideRight
+                                            }
+                                            FlatButton {
+                                                text: tagFinderDialog.selectedMatchPaths.indexOf(String(modelData.source_path || "")) >= 0 ? "SELECTED" : "SELECT"
+                                                accent: window.blue
+                                                quiet: true
+                                                onClicked: tagFinderDialog.toggleMatch(modelData.source_path)
+                                            }
+                                            FlatButton {
+                                                text: "OPEN FOLDER"
+                                                accent: window.line
+                                                quiet: true
+                                                onClicked: bridge.openPatternChartFolder(modelData.source_path)
+                                            }
+                                        }
+                                        Text {
+                                            Layout.fillWidth: true
+                                            text: String(modelData.course || "Unknown")
+                                                  + (modelData.level === null || modelData.level === undefined ? "" : "  LV " + modelData.level)
+                                                  + "  ·  " + String(modelData.scope || "")
+                                            color: window.textSecondary
+                                            font.pixelSize: 9
+                                            wrapMode: Text.WordWrap
+                                        }
+                                        Text {
+                                            Layout.fillWidth: true
+                                            text: String(modelData.source_path || "")
+                                            color: window.muted
+                                            font.pixelSize: 8
+                                            wrapMode: Text.WrapAnywhere
+                                        }
+                                        Text {
+                                            Layout.fillWidth: true
+                                            text: tagFinderDialog.reasonsForRow(modelData)
+                                            color: window.textSecondary
+                                            font.pixelSize: 9
+                                            wrapMode: Text.WordWrap
+                                        }
+                                    }
+                                }
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                visible: tagFinderDialog.matchingRows().length === 0
+                                text: tagFinderDialog.selectedTagKeys.length
+                                    ? "No course/branch paths satisfy the selected tag combination."
+                                    : "Select one or more tags to see matching charts."
+                                color: window.muted
+                                font.pixelSize: 9
+                                wrapMode: Text.WordWrap
+                            }
+                        }
+                    }
+                }
+                Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: window.line }
+                Text {
+                    Layout.fillWidth: true
+                    text: {
+                        const summary = tagFinderDialog.indexData.summary || ({})
+                        return (summary.scope_label || "No analysis loaded") + " · "
+                            + Number(summary.tag_count || 0).toLocaleString(Qt.locale(), 'f', 0) + " tag(s) · "
+                            + Number(summary.tag_match_count || 0).toLocaleString(Qt.locale(), 'f', 0) + " course/branch match(es) · "
+                            + tagFinderDialog.visibleMatchPaths().length.toLocaleString(Qt.locale(), 'f', 0) + " unique physical chart(s) currently match."
+                    }
+                    color: window.muted
+                    font.pixelSize: 9
+                    wrapMode: Text.WordWrap
+                }
+                Text {
+                    Layout.fillWidth: true
+                    text: "Tag explanations and evidence come from the existing CHART DNA classifier. Playlist additions collapse physical duplicates and repeated branch/course matches."
+                    color: window.muted
+                    font.pixelSize: 9
+                    wrapMode: Text.WordWrap
+                }
+            }
+        }
+        onOpened: { chooseDefaultScope(); refreshData() }
+    }
+
+    Connections {
+        target: bridge
+        function onPatternFinderChanged() {
+            if (tagFinderDialog.visible && !bridge.patternFinderBusy && bridge.patternFinderJson !== "{}") {
+                tagFinderDialog.refreshData()
+                tagFinderDialog.clearMatchSelection()
+            }
+        }
     }
 
     Dialog {
@@ -1985,6 +2663,13 @@ ApplicationWindow {
                         accent: window.taikoRed
                         ToolTip.text: "Re-scan the complete Songs tree; unchanged TJA headers use the local cache"
                         onClicked: bridge.refreshLibrary()
+                    }
+                    FlatButton {
+                        text: "◉ TAG FINDER"
+                        accent: window.blue
+                        enabled: !bridge.isBusy && !bridge.patternFinderBusy
+                        ToolTip.text: "Discover charts by CHART DNA tags and combine characteristics with ANY/ALL filtering"
+                        onClicked: { tagFinderDialog.chooseDefaultScope(); tagFinderDialog.refreshData(); tagFinderDialog.open() }
                     }
                     FlatButton {
                         text: "◎ PATTERN FINDER"
