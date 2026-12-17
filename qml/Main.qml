@@ -11,16 +11,26 @@ ApplicationWindow {
     minimumHeight: 720
     visible: true
     title: "TJAPlaylister"
-    color: "#050607"
+    color: "#000000"
 
-    property color panel: "#090b0d"
-    property color panelAlt: "#0d1013"
-    property color line: "#30373e"
-    property color muted: "#9ca7ad"
-    property color textMain: "#F8F0DA"
-    property color taikoRed: "#BD3D31"
-    property color blue: "#57B8CA"
-    property color coral: "#EE6F5E"
+    // TaikoPlaylister dark palette
+    property color panel: "#050505"
+    property color panelAlt: "#151515"
+    property color surface: "#151515"
+
+    property color line: "#292929"
+    property color borderSubtle: "#343434"
+
+    property color textMain: "#EEEEEE"
+    property color textBright: "#FFFFFF"
+    property color textSecondary: "#A0A0A0"
+    property color muted: "#777777"
+
+    property color taikoRed: "#EF451A"
+    property color blue: "#40A7FF"
+    property color coral: "#EF451A"
+    property color taikoYellow: "#E5BC71"
+
     property real baseFontScale: 1.12
     property real uiZoom: bridge.uiZoom
     property string pendingPlaylistSortKey: "title"
