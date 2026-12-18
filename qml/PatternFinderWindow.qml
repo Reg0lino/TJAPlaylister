@@ -85,6 +85,16 @@ Window {
             return descending ? bv - av : av - bv
         }
 
+        function patternSimplicityRank(item) {
+            // Strip visual separators; rhythm signatures normalize big/small notes to D/K.
+            const signature = String(item && item.signature || "").toUpperCase().replace(/[^DK]/g, "")
+            if (signature === "DDD" || signature === "KKK") return 0
+            if (signature === "DDDD" || signature === "KKKK") return 1
+            if (signature === "DDKK" || signature === "KKDD") return 2
+            if (signature === "DDK" || signature === "KKD") return 3
+            return 4
+        }
+
         function visiblePatterns() {
             const all = indexData.patterns || []
             const query = patternSearchField.text.trim().toUpperCase()
@@ -93,11 +103,19 @@ Window {
                 const textMatches = !query || String(item.signature || "").toUpperCase().indexOf(query) >= 0
                 return kindMatches && textMatches
             })
-            if (patternSortIndex === 1)
-                rows.sort(function(a, b) { return compareMetric(a, b, "average_complexity", true) || Number(b.count || 0) - Number(a.count || 0) })
-            else if (patternSortIndex === 2)
-                rows.sort(function(a, b) { return compareMetric(a, b, "average_complexity", false) || Number(b.count || 0) - Number(a.count || 0) })
-            else if (patternSortIndex === 3)
+            if (patternSortIndex === 1) {
+                rows.sort(function(a, b) {
+                    return patternSimplicityRank(a) - patternSimplicityRank(b)
+                        || Number(b.count || 0) - Number(a.count || 0)
+                        || String(a.signature || "").localeCompare(String(b.signature || ""))
+                })
+            } else if (patternSortIndex === 2) {
+                rows.sort(function(a, b) {
+                    return patternSimplicityRank(b) - patternSimplicityRank(a)
+                        || Number(b.count || 0) - Number(a.count || 0)
+                        || String(a.signature || "").localeCompare(String(b.signature || ""))
+                })
+            } else if (patternSortIndex === 3)
                 rows.sort(function(a, b) { return compareMetric(a, b, "average_don_ratio", true) || Number(b.count || 0) - Number(a.count || 0) })
             else if (patternSortIndex === 4)
                 rows.sort(function(a, b) { return compareMetric(a, b, "average_don_ratio", false) || Number(b.count || 0) - Number(a.count || 0) })
@@ -420,7 +438,7 @@ Window {
                                 font.pixelSize: Math.round(11 * hostWindow.baseFontScale)
                                 model: ["MOST COMMON", "COMPLEXITY ↓", "COMPLEXITY ↑", "DON → KA", "KA → DON"]
                                 currentIndex: patternFinderDialog.patternSortIndex
-                                ToolTip.text: "Complexity sorting uses the TJA course level; charts without a level sort last."
+                                ToolTip.text: "Complexity sorts by rhythm shape: DDD/KKK, DDDD/KKKK, DDKK/KKDD, DDK/KKD, then all other signatures. Reverse to see the most complex tier first."
                                 ToolTip.visible: hovered
                                 onActivated: function(index) { patternFinderDialog.patternSortIndex = index }
                             }

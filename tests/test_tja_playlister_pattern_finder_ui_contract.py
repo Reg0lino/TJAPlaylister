@@ -36,6 +36,18 @@ class PatternFinderUiContractTests(unittest.TestCase):
         self.assertIn("model: patternFinderDialog.visibleMatches()", self.qml)
         self.assertIn("function visibleMatches()", self.qml)
 
+    def test_pattern_complexity_sort_uses_explicit_simplest_first_tiers(self):
+        self.assertIn("function patternSimplicityRank(item)", self.qml)
+        for signature in (
+            'signature === "DDD" || signature === "KKK"',
+            'signature === "DDDD" || signature === "KKKK"',
+            'signature === "DDKK" || signature === "KKDD"',
+            'signature === "DDK" || signature === "KKD"',
+        ):
+            self.assertIn(signature, self.qml)
+        self.assertIn("patternSimplicityRank(a) - patternSimplicityRank(b)", self.qml)
+        self.assertIn("patternSimplicityRank(b) - patternSimplicityRank(a)", self.qml)
+
     def test_density_calibration_and_progress_are_visible(self):
         self.assertIn("density_calibration", self.qml)
         self.assertIn("patternFinderProgressTotal", self.qml)
