@@ -112,7 +112,7 @@ class TagFinderIndexTests(unittest.TestCase):
         index = build_pattern_finder_index([result("Chart.tja", tags=[tag("Density", "High Density")])])
         encoded = json.dumps(index, ensure_ascii=False, allow_nan=False)
         self.assertIn("High Density", encoded)
-        self.assertEqual(index["schema_version"], 2)
+        self.assertEqual(index["schema_version"], 3)
         self.assertEqual(index["summary"]["tag_count"], len(index["tag_catalog"]))
         self.assertEqual(index["summary"]["tag_match_count"], len(index["tag_matches"]))
 

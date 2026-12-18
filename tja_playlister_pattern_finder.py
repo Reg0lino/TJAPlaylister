@@ -18,7 +18,7 @@ from typing import Any, Iterable, Mapping
 
 from tja_playlister_analysis_manifest import update_analysis_manifest
 
-INDEX_SCHEMA_VERSION = 2
+INDEX_SCHEMA_VERSION = 3
 DENSITY_CALIBRATION_VERSION = 1
 BRANCH_ORDER = ("N", "E", "M")
 BRANCH_LABELS = {"N": "NORMAL", "E": "EXPERT", "M": "MASTER"}
@@ -330,6 +330,10 @@ def build_pattern_finder_index(results: Iterable[Mapping[str, Any]]) -> dict[str
                         tag_bucket["match_ids"].add(tag_match_key)
                         tag_bucket["source_paths"].add(relative_path.casefold())
                 density_value = _finite_number(_mapping(metrics.get("density")).get("average_nps"))
+                note_metrics = _mapping(metrics.get("notes"))
+                complexity_value = _finite_number(level)
+                don_ratio_value = _finite_number(note_metrics.get("don_ratio"))
+                total_hits_value = _finite_number(note_metrics.get("total_hits"))
                 if density_value is not None and density_value > 0:
                     density_values.append(density_value)
                 for kind, pattern_key, occurrence_key in (
@@ -388,6 +392,10 @@ def build_pattern_finder_index(results: Iterable[Mapping[str, Any]]) -> dict[str
                                 "course": course_name,
                                 "course_index": course_index,
                                 "level": level,
+                                "complexity": complexity_value,
+                                "don_ratio": don_ratio_value,
+                                "average_nps": density_value,
+                                "total_hits": int(total_hits_value) if total_hits_value is not None else 0,
                                 "scope": scope_label,
                                 "count": 0,
                                 "sample_occurrences": [],
@@ -413,6 +421,16 @@ def build_pattern_finder_index(results: Iterable[Mapping[str, Any]]) -> dict[str
         bucket["charts"] = chart_rows
         bucket["match_count"] = len(chart_rows)
         bucket["chart_count"] = len({str(row.get("source_path") or "").casefold() for row in chart_rows})
+        complexity_values = [
+            value for row in chart_rows
+            if (value := _finite_number(row.get("complexity"))) is not None
+        ]
+        don_ratio_values = [
+            value for row in chart_rows
+            if (value := _finite_number(row.get("don_ratio"))) is not None
+        ]
+        bucket["average_complexity"] = round(statistics.fmean(complexity_values), 3) if complexity_values else None
+        bucket["average_don_ratio"] = round(statistics.fmean(don_ratio_values), 4) if don_ratio_values else None
         patterns.append(bucket)
     patterns.sort(key=lambda row: (
         -int(row["count"]), -int(row["chart_count"]),

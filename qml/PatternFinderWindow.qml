@@ -26,6 +26,11 @@ Window {
         property int kindIndex: 2
         property int scopeIndex: 0
         property var selectedMatchPaths: []
+        property int patternSortIndex: 0
+        property int matchSortIndex: 0
+        property int matchLevelFilterIndex: 0
+        property int matchDonKaFilterIndex: 0
+        property int matchScopeFilterIndex: 0
 
         function scopeCode() {
             return ["playlist_selected", "playlist_all", "catalog_selected", "library"][scopeIndex] || "playlist_selected"
@@ -64,14 +69,87 @@ Window {
                 setSelectedPattern(rows.length ? patternKey(rows[0]) : "")
         }
 
+        function finiteMetric(row, key) {
+            const raw = row ? row[key] : null
+            if (raw === null || raw === undefined || raw === "")
+                return null
+            const value = Number(raw)
+            return Number.isFinite(value) ? value : null
+        }
+
+        function compareMetric(a, b, key, descending) {
+            const av = finiteMetric(a, key)
+            const bv = finiteMetric(b, key)
+            if (av === null) return bv === null ? 0 : 1
+            if (bv === null) return -1
+            return descending ? bv - av : av - bv
+        }
+
         function visiblePatterns() {
             const all = indexData.patterns || []
             const query = patternSearchField.text.trim().toUpperCase()
-            return all.filter(function(item) {
+            const rows = all.filter(function(item) {
                 const kindMatches = kindIndex === 2 || (kindIndex === 0 ? item.kind === "Triples" : item.kind === "Quads")
                 const textMatches = !query || String(item.signature || "").toUpperCase().indexOf(query) >= 0
                 return kindMatches && textMatches
             })
+            if (patternSortIndex === 1)
+                rows.sort(function(a, b) { return compareMetric(a, b, "average_complexity", true) || Number(b.count || 0) - Number(a.count || 0) })
+            else if (patternSortIndex === 2)
+                rows.sort(function(a, b) { return compareMetric(a, b, "average_complexity", false) || Number(b.count || 0) - Number(a.count || 0) })
+            else if (patternSortIndex === 3)
+                rows.sort(function(a, b) { return compareMetric(a, b, "average_don_ratio", true) || Number(b.count || 0) - Number(a.count || 0) })
+            else if (patternSortIndex === 4)
+                rows.sort(function(a, b) { return compareMetric(a, b, "average_don_ratio", false) || Number(b.count || 0) - Number(a.count || 0) })
+            return rows
+        }
+
+        function visibleMatches() {
+            const pattern = selectedPattern()
+            const charts = pattern && pattern.charts ? pattern.charts.slice(0) : []
+            const query = matchSearchField.text.trim().toLowerCase()
+            const rows = charts.filter(function(item) {
+                const haystack = [item.title, item.artist, item.course, item.scope, item.source_path]
+                    .map(function(value) { return String(value || "").toLowerCase() }).join(" ")
+                if (query && haystack.indexOf(query) < 0)
+                    return false
+
+                const level = finiteMetric(item, "complexity")
+                if (matchLevelFilterIndex > 0) {
+                    if (level === null) return false
+                    if (matchLevelFilterIndex === 1 && (level < 1 || level > 5)) return false
+                    if (matchLevelFilterIndex === 2 && (level < 6 || level > 7)) return false
+                    if (matchLevelFilterIndex === 3 && (level < 8 || level > 9)) return false
+                    if (matchLevelFilterIndex === 4 && level < 10) return false
+                }
+
+                const donRatio = finiteMetric(item, "don_ratio")
+                if (matchDonKaFilterIndex > 0) {
+                    if (donRatio === null) return false
+                    if (matchDonKaFilterIndex === 1 && donRatio < 0.60) return false
+                    if (matchDonKaFilterIndex === 2 && (donRatio < 0.40 || donRatio > 0.60)) return false
+                    if (matchDonKaFilterIndex === 3 && donRatio > 0.40) return false
+                }
+
+                const scope = String(item.scope || "").toUpperCase()
+                if (matchScopeFilterIndex === 1 && scope.indexOf("NORMAL") < 0) return false
+                if (matchScopeFilterIndex === 2 && scope.indexOf("EXPERT") < 0) return false
+                if (matchScopeFilterIndex === 3 && scope.indexOf("MASTER") < 0) return false
+                if (matchScopeFilterIndex === 4 && scope.indexOf("SHARED") < 0 && scope !== "FULL COURSE") return false
+                return true
+            })
+
+            if (matchSortIndex === 0)
+                rows.sort(function(a, b) { return Number(b.count || 0) - Number(a.count || 0) })
+            else if (matchSortIndex === 1)
+                rows.sort(function(a, b) { return compareMetric(a, b, "complexity", true) || Number(b.count || 0) - Number(a.count || 0) })
+            else if (matchSortIndex === 2)
+                rows.sort(function(a, b) { return compareMetric(a, b, "complexity", false) || Number(b.count || 0) - Number(a.count || 0) })
+            else if (matchSortIndex === 3)
+                rows.sort(function(a, b) { return compareMetric(a, b, "don_ratio", true) || Number(b.count || 0) - Number(a.count || 0) })
+            else if (matchSortIndex === 4)
+                rows.sort(function(a, b) { return compareMetric(a, b, "don_ratio", false) || Number(b.count || 0) - Number(a.count || 0) })
+            return rows
         }
 
         function selectedPattern() {
@@ -108,8 +186,7 @@ Window {
         }
 
         function visibleMatchPaths() {
-            const pattern = selectedPattern()
-            const charts = pattern && pattern.charts ? pattern.charts : []
+            const charts = visibleMatches()
             const paths = []
             for (let i = 0; i < charts.length; i++) {
                 const path = String(charts[i].source_path || "")
@@ -327,6 +404,27 @@ Window {
                                 font.pixelSize: Math.round(13 * hostWindow.baseFontScale)
                             }
                         }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 6
+                            Text {
+                                text: "ARRANGE BY"
+                                color: hostWindow.textSecondary
+                                font.bold: true
+                                font.pixelSize: Math.round(10 * hostWindow.baseFontScale)
+                            }
+                            ComboBox {
+                                id: patternSortCombo
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: 32
+                                font.pixelSize: Math.round(11 * hostWindow.baseFontScale)
+                                model: ["MOST COMMON", "COMPLEXITY ↓", "COMPLEXITY ↑", "DON → KA", "KA → DON"]
+                                currentIndex: patternFinderDialog.patternSortIndex
+                                ToolTip.text: "Complexity sorting uses the TJA course level; charts without a level sort last."
+                                ToolTip.visible: hovered
+                                onActivated: function(index) { patternFinderDialog.patternSortIndex = index }
+                            }
+                        }
                         ListView {
                             id: patternFinderList
                             Layout.fillWidth: true
@@ -377,9 +475,12 @@ Window {
                                             horizontalAlignment: Text.AlignRight
                                         }
                                         Text {
-                                            text: modelData.chart_count + " charts"
+                                            text: modelData.chart_count + " charts · LV "
+                                                  + (modelData.average_complexity === null || modelData.average_complexity === undefined ? "—" : Number(modelData.average_complexity).toFixed(1))
+                                                  + " · D "
+                                                  + (modelData.average_don_ratio === null || modelData.average_don_ratio === undefined ? "—" : Math.round(Number(modelData.average_don_ratio) * 100) + "%")
                                             color: hostWindow.textSecondary
-                                            font.pixelSize: Math.round(12 * hostWindow.baseFontScale)
+                                            font.pixelSize: Math.round(10 * hostWindow.baseFontScale)
                                             horizontalAlignment: Text.AlignRight
                                         }
                                     }
@@ -426,7 +527,7 @@ Window {
                                 elide: Text.ElideRight
                             }
                             Text {
-                                text: patternFinderDialog.selectedPattern() ? String(patternFinderDialog.selectedPattern().charts.length) + " MATCHES" : "0 MATCHES"
+                                text: patternFinderDialog.selectedPattern() ? String(patternFinderDialog.visibleMatches().length) + " / " + String(patternFinderDialog.selectedPattern().charts.length) + " MATCHES" : "0 MATCHES"
                                 color: hostWindow.textSecondary
                                 font.pixelSize: Math.round(12 * hostWindow.baseFontScale)
                             }
@@ -443,6 +544,70 @@ Window {
                             color: hostWindow.textSecondary
                             font.pixelSize: Math.round(13 * hostWindow.baseFontScale)
                             wrapMode: Text.WordWrap
+                        }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 6
+                            TextField {
+                                id: matchSearchField
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 80
+                                Layout.preferredHeight: 32
+                                placeholderText: "Filter songs, artist, course, path…"
+                                color: hostWindow.textMain
+                                selectionColor: hostWindow.taikoRed
+                                selectedTextColor: "#FFFFFF"
+                                font.pixelSize: Math.round(11 * hostWindow.baseFontScale)
+                                padding: 8
+                                selectByMouse: true
+                                background: Rectangle { color: "#101010"; border.color: hostWindow.line; border.width: 1 }
+                                onTextChanged: patternFinderDialog.clearMatchSelection()
+                            }
+                            ComboBox {
+                                id: matchSortCombo
+                                Layout.preferredWidth: 150
+                                Layout.preferredHeight: 32
+                                font.pixelSize: Math.round(10 * hostWindow.baseFontScale)
+                                model: ["MATCHES ↓", "COMPLEXITY ↓", "COMPLEXITY ↑", "DON → KA", "KA → DON"]
+                                currentIndex: patternFinderDialog.matchSortIndex
+                                ToolTip.text: "Complexity sorting uses the TJA course level; charts without a level sort last."
+                                ToolTip.visible: hovered
+                                onActivated: function(index) { patternFinderDialog.matchSortIndex = index }
+                            }
+                        }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 6
+                            ComboBox {
+                                id: matchLevelFilterCombo
+                                Layout.fillWidth: true
+                                Layout.preferredWidth: 112
+                                Layout.preferredHeight: 32
+                                font.pixelSize: Math.round(10 * hostWindow.baseFontScale)
+                                model: ["LEVEL: ANY", "LEVEL: 1–5", "LEVEL: 6–7", "LEVEL: 8–9", "LEVEL: 10+"]
+                                currentIndex: patternFinderDialog.matchLevelFilterIndex
+                                onActivated: function(index) { patternFinderDialog.matchLevelFilterIndex = index; patternFinderDialog.clearMatchSelection() }
+                            }
+                            ComboBox {
+                                id: matchDonKaFilterCombo
+                                Layout.fillWidth: true
+                                Layout.preferredWidth: 145
+                                Layout.preferredHeight: 32
+                                font.pixelSize: Math.round(10 * hostWindow.baseFontScale)
+                                model: ["DON/KA: ANY", "DON-HEAVY", "BALANCED", "KA-HEAVY"]
+                                currentIndex: patternFinderDialog.matchDonKaFilterIndex
+                                onActivated: function(index) { patternFinderDialog.matchDonKaFilterIndex = index; patternFinderDialog.clearMatchSelection() }
+                            }
+                            ComboBox {
+                                id: matchScopeFilterCombo
+                                Layout.fillWidth: true
+                                Layout.preferredWidth: 132
+                                Layout.preferredHeight: 32
+                                font.pixelSize: Math.round(10 * hostWindow.baseFontScale)
+                                model: ["BRANCH: ALL", "NORMAL", "EXPERT", "MASTER", "SHARED"]
+                                currentIndex: patternFinderDialog.matchScopeFilterIndex
+                                onActivated: function(index) { patternFinderDialog.matchScopeFilterIndex = index; patternFinderDialog.clearMatchSelection() }
+                            }
                         }
                         RowLayout {
                             Layout.fillWidth: true
@@ -483,7 +648,7 @@ Window {
                             Layout.minimumHeight: 0
                             clip: true
                             spacing: 7
-                            model: patternFinderDialog.selectedPattern() ? patternFinderDialog.selectedPattern().charts : []
+                            model: patternFinderDialog.visibleMatches()
                             ScrollBar.vertical: ScrollBar {
                                 width: 8
                                 policy: ScrollBar.AsNeeded
@@ -527,6 +692,15 @@ Window {
                                         color: hostWindow.textSecondary
                                         font.pixelSize: Math.round(13 * hostWindow.baseFontScale)
                                         wrapMode: Text.WordWrap
+                                    }
+                                    Text {
+                                        Layout.fillWidth: true
+                                        Layout.minimumWidth: 0
+                                        text: "LEVEL " + (modelData.complexity === null || modelData.complexity === undefined ? "—" : Number(modelData.complexity).toFixed(1))
+                                              + "  ·  DON " + (modelData.don_ratio === null || modelData.don_ratio === undefined ? "—" : Math.round(Number(modelData.don_ratio) * 100) + "%")
+                                              + "  ·  AVG " + (modelData.average_nps === null || modelData.average_nps === undefined ? "—" : Number(modelData.average_nps).toFixed(2) + " NPS")
+                                        color: hostWindow.textSecondary
+                                        font.pixelSize: Math.round(11 * hostWindow.baseFontScale)
                                     }
                                     Text {
                                         Layout.fillWidth: true
@@ -577,8 +751,8 @@ Window {
                         }
                         Text {
                             Layout.fillWidth: true
-                            visible: patternFinderDialog.selectedPattern() !== null && patternFinderDialog.selectedPattern().charts.length === 0
-                            text: "No chart-path matches are available for this signature."
+                            visible: patternFinderDialog.selectedPattern() !== null && patternFinderDialog.visibleMatches().length === 0
+                            text: "No chart matches these filters. Try widening the level, Don/Ka, or branch filters."
                             color: hostWindow.textSecondary
                             font.pixelSize: Math.round(13 * hostWindow.baseFontScale)
                         }

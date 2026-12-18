@@ -31,7 +31,9 @@ The current DNA Explorer indexes triple and quad note signatures. The next major
 - Analyze sustained streams, repeated runs, and Don/Ka alternation in more detail.
 - Add easier/harder alternatives and similar-rhythm practice discovery.
 - Expand sequence lengths and rhythmic analysis parameters.
-- Redesign sorting, filtering, grouping, and result navigation for larger playlists.
+- [x] Add DNA Explorer arrange-by controls for chart-level complexity and Don/Ka ratio, plus level/Don-Ka/branch filters and song-card double-click DNA Profile access.
+- [ ] Before stamina analysis, distinguish genuinely faster-than-beat note streams using actual TJA note positions/subdivisions and the active BPM/tempo timeline; do not classify ordinary quarter-note beats as streams.
+- Continue redesigning grouping and result navigation for larger playlists.
 - Add saved arrangements and practice-oriented sorting.
 
 ## YataiDON current-song integration

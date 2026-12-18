@@ -33,7 +33,8 @@ class PatternFinderUiContractTests(unittest.TestCase):
 
     def test_large_match_lists_use_virtualized_list_view(self):
         self.assertIn("id: patternMatchesList", self.qml)
-        self.assertIn("model: patternFinderDialog.selectedPattern() ? patternFinderDialog.selectedPattern().charts : []", self.qml)
+        self.assertIn("model: patternFinderDialog.visibleMatches()", self.qml)
+        self.assertIn("function visibleMatches()", self.qml)
 
     def test_density_calibration_and_progress_are_visible(self):
         self.assertIn("density_calibration", self.qml)

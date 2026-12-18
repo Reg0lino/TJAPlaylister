@@ -1939,6 +1939,12 @@ ApplicationWindow {
                                     }
                                     TapHandler {
                                         acceptedButtons: Qt.LeftButton
+                                        acceptedDevices: PointerDevice.Mouse
+                                        gesturePolicy: TapHandler.DragThreshold
+                                        onDoubleTapped: bridge.analyzeChart(model.identity)
+                                    }
+                                    TapHandler {
+                                        acceptedButtons: Qt.LeftButton
                                         acceptedModifiers: Qt.ControlModifier
                                         onTapped: bridge.toggleSongSelected(model.identity)
                                     }
