@@ -1,0 +1,14 @@
+TJAPlaylister Batch Import Flow Fix
+
+Extract this ZIP outside the repository, or save the ZIP in the repository root.
+Run from PowerShell:
+
+powershell -NoProfile -ExecutionPolicy Bypass -File ".\Apply_Batch_Import_Flow_Fix.ps1" -ProjectRoot "C:\!CODE\TJAPlaylister"
+
+The patcher locates the existing methods by their Python def declarations and preserves the @Slot decorators. It creates rollback copies in %TEMP% and syntax-checks the patched Python before writing it.
+
+Then run:
+
+.\.venv\Scripts\python.exe .\Run_TJAPlaylister_Tests.py
+
+Expected: 319 tests, all passing.

@@ -2,6 +2,20 @@
 
 Notable changes to TJAPlaylister are recorded here. This is a project changelog, not an exhaustive commit log.
 
+## 2026-12-18 — Smart Batch Import
+
+### Added
+- Format-tolerant batch importing for numbered, bulleted, indented, and Markdown-formatted song lists.
+- Artist/title extraction and artist-aware catalog matching.
+- Improved fuzzy matching and candidate ranking.
+- Regression tests for Smart Import parsing and matching.
+
+### Improved
+- Unique exact matches are accepted automatically, even when fuzzy alternatives exist.
+- Ambiguous matches remain available for manual review.
+- Populate Browser now clears previous catalog filters before displaying batch results.
+- Batch review remains open when browser population fails.
+
 ## 2026-12-17 — CHART DNA and catalog workflow
 
 ### Added

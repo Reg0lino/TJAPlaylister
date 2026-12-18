@@ -60,4 +60,8 @@ patch_tjaplaylister_test_expectations.py
 
 
 # Chart DNA Data
+tja_analysis/*.egg-info/
+.hypothesis/
+.DS_Store
+
 tja_analysis/

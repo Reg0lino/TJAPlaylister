@@ -753,7 +753,7 @@ ApplicationWindow {
             spacing: 10
             Text {
                 Layout.fillWidth: true
-                text: "Paste one song title per line, or load/drop a .txt file. Matches directly against your indexed song catalog."
+                text: "Paste a song list in plain text or common Markdown formats. Numbered, bulleted, indented, artist/title lists and simple tables are supported."
                 color: window.textMain
                 wrapMode: Text.WordWrap
                 font.pixelSize: Math.round(13 * window.baseFontScale)
@@ -767,7 +767,7 @@ ApplicationWindow {
                 }
                 Text {
                     Layout.fillWidth: true
-                    text: "Blank lines and simple bullets/numbers are ignored."
+                    text: "Common bullets, numbering, quotes, Markdown emphasis and list annotations are cleaned automatically."
                     color: window.muted
                     font.pixelSize: Math.round(10 * window.baseFontScale)
                 }
@@ -1992,7 +1992,7 @@ ApplicationWindow {
                             FlatButton {
                                 text: "BATCH ADD"
                                 accent: window.blue
-                                ToolTip.text: "Paste a plain-text title list or load/drop a .txt file, then review matches."
+                                ToolTip.text: "Paste a formatted song list or load/drop a .txt file, then review matches."
                                 onClicked: batchInputDialog.open()
                             }
                             FlatButton {

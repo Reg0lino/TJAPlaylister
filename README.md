@@ -53,7 +53,27 @@ It scans the installed Songs library, provides search and metadata filters, and 
 - Dark interface with Taiko-inspired category colors.
 - Global UI zoom with a saved setting.
 - Selection, select-visible, and deselect-all controls.
+- Compact **DNA** action on each song card, alongside the folder and play actions.
+- Pattern Finder and individual Chart DNA open in separate, non-modal Qt Quick windows rather than constrained popup overlays.
 - Large warning dialogs for actions blocked by unsaved changes or other conditions that need the user's attention.
+
+### CHART DNA analysis
+
+- Analyzes physical TJA files without modifying the source charts.
+- Records chart metadata, course metrics, branch-specific metrics, note composition, density, timing changes, special notes, and detected note-stream patterns.
+- Stores one deterministic JSON record per physical TJA file. Records are validated against the source file's SHA-256 fingerprint, file size, schema version, and analyzer version before reuse.
+- Reuses valid cached records on later scans. Changed charts or incompatible analyzer/schema versions are treated as cache misses and reanalyzed.
+- Writes a lightweight `analysis_manifest.json` containing cache coverage and the most recent analysis summary. Individual chart JSON records remain authoritative.
+- Keeps library density calibration separately in `density_calibration.json`.
+
+### Pattern Finder and Tag Finder
+
+- Pattern Finder aggregates cross-chart triple and quad note signatures, including course/branch matches and occurrence locations.
+- Analysis can be scoped to selected playlist tracks, the current playlist, selected catalog tracks, or the entire library. A whole-library scan is only run when explicitly selected.
+- Selected matching charts can be added to the current playlist without changing existing playlist order or adding duplicate entries.
+- Tag Finder applies explainable chart-metric classification rules and supports combined tag matching with ANY or ALL logic.
+- Focused scans reuse the same per-chart JSON cache. Playlist/catalog scans do not overwrite the saved whole-library density calibration.
+- Pattern Finder and individual Chart DNA use independent windows with fixed headers/footers and their own content scrolling.
 
 ## Playlist storage
 
@@ -77,7 +97,7 @@ Each playlist's `song_list.txt` stores entries in YataiDON's three-field format:
 HASH|TITLE|SUBTITLE
 ```
 
-The app does not copy TJA files or audio into playlist folders. It does not modify the original charts, audio, YataiDON's database, ESE files, or YataiDON Favorites. It writes only its own playlist files plus its own local settings and metadata cache.
+The app does not copy TJA files or audio into playlist folders. It does not modify the original charts, audio, YataiDON's database, ESE files, or YataiDON Favorites. It writes its own playlist files, application settings/catalog cache, and separate CHART DNA analysis cache.
 
 ## Data sources
 
@@ -99,7 +119,7 @@ The default Songs path is `I:\YataiDON-Windows\Songs`. The Songs folder can be c
 - Python 3.10 or newer
 - PySide6 6.7 or newer, below 7.0
 
-The only third-party runtime dependency is PySide6. Catalog parsing, SQLite access, playlist serialization, audio-file resolution, and tests use the Python standard library.
+The only third-party runtime dependency is PySide6. Catalog parsing, SQLite access, playlist serialization, audio-file resolution, chart analysis, and tests use the Python standard library.
 
 ## Install and run
 
@@ -112,7 +132,7 @@ On first launch, the launcher:
 - Creates or refreshes a **TJAPlaylister** shortcut on the actual Windows Desktop folder, including redirected or OneDrive-backed Desktops. The shortcut uses `icon.ico` and launches the same updater-aware batch file.
 - Checks GitHub for updates and asks before applying one. An unavailable connection does not prevent the local app from starting.
 
-The updater protects local data. For a Git checkout, it only pulls on a clean `main` branch and only when the update is a fast-forward. For a ZIP installation, it updates an explicit list of application files. Neither path replaces `.venv`, the YataiDON Songs folder, playlists, local databases, or application cache data.
+The updater protects local data. For a Git checkout, it only pulls on a clean `main` branch and only when the update is a fast-forward. For a ZIP installation, it updates an explicit list of application files, including the CHART DNA modules and standalone QML windows. Neither path replaces `.venv`, the YataiDON Songs folder, playlists, local databases, or local analysis records.
 
 After launch, choose the YataiDON `Songs` folder if the default path is not correct. The initial catalog scan can take longer than later scans because the local metadata cache is being populated.
 
@@ -129,13 +149,13 @@ py -3 -m venv .venv
 
 ## Run the tests
 
-The test suite uses Python's built-in `unittest` framework. No separate test package is required.
+The test suite uses Python's built-in `unittest` framework. No separate test package is required. From PowerShell in the project root:
 
 ```powershell
-python -m unittest discover -v
+.\.venv\Scripts\python.exe .\Run_TJAPlaylister_Tests.py
 ```
 
-Tests use temporary directories and synthetic TJA/SQLite fixtures. They do not require the user's real YataiDON library.
+Use `--full-trace` for verbose per-test output, or pass unittest module names to run focused tests. Tests use temporary directories and synthetic TJA/SQLite fixtures; they do not require the user's real YataiDON library.
 
 ## Optional read-only audit tools
 
@@ -152,7 +172,7 @@ The source audit reports TJA headers, ESE list membership, and YataiDON cache co
 python tja_playlister_integrity_audit.py --report tja_playlister_integrity_report.json
 ```
 
-Both tools are diagnostic utilities, not required for normal application use. Audit reports should not be committed to the repository.
+Both tools are diagnostic utilities, not required for normal use. Audit reports should not be committed to the repository.
 
 ## Project layout
 
@@ -160,38 +180,49 @@ Both tools are diagnostic utilities, not required for normal application use. Au
 TJAPlaylister/
 |-- main.py
 |-- tja_playlister_app.py
-|-- tja_playlister_audio.py
-|-- tja_playlister_batch.py
+|-- tja_playlister_analysis.py
+|-- tja_playlister_analysis_manifest.py
+|-- tja_playlister_analysis_store.py
+|-- tja_playlister_chart_dna.py
+|-- tja_playlister_chart_dna_tags.py
+|-- tja_playlister_pattern_actions.py
+|-- tja_playlister_pattern_finder.py
 |-- tja_playlister_catalog.py
+|-- tja_playlister_batch.py
 |-- tja_playlister_integrity.py
 |-- tja_playlister_integrity_audit.py
-|-- tja_playlister_logic.py
 |-- tja_playlister_source_audit.py
 |-- qml/
-|   `-- Main.qml
+|   |-- Main.qml
+|   |-- PatternFinderWindow.qml
+|   |-- ChartDnaWindow.qml
+|   `-- DnaFlatButton.qml
 |-- tests/
 |   |-- __init__.py
 |   `-- test_*.py
 |-- tools/
 |   `-- patches/
-|       |-- Apply_Batch_Catalog_Workflow.py
-|       `-- patch_payload/
 |-- archive/
-|   |-- backups/
-|   |   |-- python/
-|   |   `-- qml/
 |   `-- patches/
+|       |-- chart-dna/
+|       |-- cleanup/
+|       `-- catalog-workflow/
+|-- Run_TJAPlaylister_Tests.py
 |-- Launch_TJAPlaylister.bat
 |-- Update-TJAPlaylister.ps1
 |-- Install_TJAPlaylister_Dependencies.ps1
 |-- Create_Desktop_Shortcut.ps1
 |-- requirements.txt
 |-- README.md
+|-- CHANGELOG.md
+|-- TODO.md
 |-- icon.ico
 `-- icon.png
 ```
+
 ## Notes
 
 - Keep the app's `TJAPlaylister` playlist folder inside the same Songs directory that YataiDON uses.
 - If the YataiDON database is missing, charts can still be scanned, but charts without a usable hash cannot be exported to playlists.
-- The app's local settings and metadata cache are stored in the Windows application-local-data directory, not in the Songs library.
+- The app's settings and catalog metadata cache are stored in the Windows application-local-data directory, not in the Songs library.
+- CHART DNA records, `analysis_manifest.json`, and `density_calibration.json` are stored in the project-root `tja_analysis\` directory. This generated cache is excluded from Git by `.gitignore`; it is separate from the YataiDON Songs folder.

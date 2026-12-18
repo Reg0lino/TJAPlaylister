@@ -14,6 +14,17 @@ The current Pattern Finder indexes triple and quad note signatures. The next maj
 - Prefer deriving new views from existing cached metrics where possible. When stored chart payloads must change, update the analyzer/schema version deliberately and let the cache invalidate and rebuild records safely.
 - Add focused tests and representative TJA fixtures for each new parameter before exposing it in the UI.
 
+## Pattern Finder: practice-oriented improvements
+
+- Normalize Don and Big Don as the same rhythmic note; likewise Ka and Big Ka.
+- Preserve note-size mechanics separately in CHART DNA.
+- Prioritize dense rhythmic passages over arbitrary short note sequences.
+- Analyze local density peaks, sustained streams, repeated runs, and Don/Ka alternation.
+- Add easier/harder alternatives and similar-rhythm practice discovery.
+- Expand sequence lengths and rhythmic analysis parameters.
+- Redesign sorting, filtering, grouping, and result navigation for larger playlists.
+- Add saved arrangements and practice-oriented sorting.
+
 ## YataiDON current-song integration
 
 Investigate a future optional integration that can identify the song currently selected or playing in YataiDON and make it available directly inside TJAPlaylister.

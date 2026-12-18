@@ -1594,10 +1594,15 @@ class TJAPlaylisterBridge(QObject):
         not_found_count = 0
 
         for group in groups:
-            status = group["status"]
-            candidates = group["candidates"]
-            if status == "auto" and len(candidates) == 1:
-                candidate = candidates[0]
+            candidates = group.get("candidates") or []
+            exact_count = int(group.get("exact_count") or 0)
+            exact_candidates = [candidate for candidate in candidates if candidate.get("exact")]
+
+            # Accept one exact, playlistable identity immediately, even when
+            # fuzzy alternatives are also present. Do not show it as a checked
+            # review candidate; reserve review for genuine ambiguity.
+            if exact_count == 1 and len(exact_candidates) == 1:
+                candidate = exact_candidates[0]
                 identity = str(candidate.get("identity") or "")
                 if candidate.get("playlistable") and candidate.get("hash") and identity:
                     if identity not in seen_auto:
@@ -1605,16 +1610,16 @@ class TJAPlaylisterBridge(QObject):
                         auto_identities.append(identity)
                     continue
 
-            if status == "not_found" or not candidates:
+            if group.get("status") == "not_found" or not candidates:
                 not_found_count += 1
                 heading = "NOT FOUND"
             else:
                 review_count += 1
-                heading = f"REVIEW · {len(candidates)} POSSIBLE MATCHES"
+                heading = f"REVIEW Â· {len(candidates)} POSSIBLE MATCHES"
 
             review_rows.append({
                 "kind": "header",
-                "query": f"Line {group['line_number']}: {group['query']}",
+                "query": f"Line {group.get('line_number', '?')}: {group.get('query', '')}",
                 "status": heading,
             })
             if not candidates:
@@ -1625,30 +1630,29 @@ class TJAPlaylisterBridge(QObject):
                 continue
 
             for candidate in candidates:
-                selectable = bool(candidate.get("playlistable")
-                                  and candidate.get("hash"))
-                selected = bool(candidate.get("selected") and selectable)
+                selectable = bool(candidate.get("playlistable") and candidate.get("hash"))
+                # Exact matches are handled above when unique. Everything
+                # remaining in review starts unchecked; the user decides.
                 folders = candidate.get("song_folders") or [
                     candidate.get("song_folder") or "Unknown folder"]
-                files = candidate.get("file_names") or candidate.get(
-                    "file_stems") or []
+                files = candidate.get("file_names") or candidate.get("file_stems") or []
                 comments = candidate.get("comments") or (
                     [candidate.get("comment")] if candidate.get("comment") else [])
                 review_rows.append({
                     "kind": "candidate",
-                    "query": group["query"],
-                    "status": status,
+                    "query": group.get("query", ""),
+                    "status": group.get("status", "review"),
                     "title": candidate.get("title") or "(untitled)",
-                    "tja_title": " · ".join(str(value) for value in candidate.get("tja_titles", []) if value),
+                    "tja_title": " Â· ".join(str(value) for value in candidate.get("tja_titles", []) if value),
                     "subtitle": candidate.get("subtitle") or "",
-                    "folder": " · ".join(str(value) for value in folders if value),
-                    "file_details": " · ".join(str(value) for value in files if value),
-                    "comment": " · ".join(str(value) for value in comments if value),
-                    "category": " · ".join(str(value) for value in candidate.get("categories", []) if value),
+                    "folder": " Â· ".join(str(value) for value in folders if value),
+                    "file_details": " Â· ".join(str(value) for value in files if value),
+                    "comment": " Â· ".join(str(value) for value in comments if value),
+                    "category": " Â· ".join(str(value) for value in candidate.get("categories", []) if value),
                     "genre": candidate.get("genre") or "",
                     "match_label": candidate.get("match_label") or "Possible match",
                     "match_score": int(candidate.get("match_score") or 0),
-                    "selected": selected,
+                    "selected": False,
                     "selectable": selectable,
                     "already_added": False,
                     "hash": candidate.get("hash") or "",
@@ -1660,28 +1664,26 @@ class TJAPlaylisterBridge(QObject):
 
         self._batch_auto_identities = auto_identities
 
-        # Skip the review dialog completely if every line had a clean single exact match.
+        # When every imported line resolves exactly, populate immediately.
         if not review_rows:
             self.batch_review_model.setRows([])
             self._batch_import_summary = ""
             self.batchReviewChanged.emit()
-            self._apply_batch_to_browser(
-                auto_identities, total_queries=len(groups))
+            self._apply_batch_to_browser(auto_identities, total_queries=len(groups))
             return
 
         self.batch_review_model.setRows(review_rows)
         self._batch_import_summary = (
-            f"{len(groups):,} input titles · {len(auto_identities):,} exact match(es) auto-selected · "
-            f"{review_count:,} need review · {not_found_count:,} not found. "
-            "Only doubles, fuzzy matches, and missing titles are shown below."
+            f"{len(groups):,} input entries Â· {len(auto_identities):,} unique exact match(es) accepted Â· "
+            f"{review_count:,} need review Â· {not_found_count:,} not found. "
+            "Unique exact matches are already accepted; only ambiguous, fuzzy, and missing entries need review."
         )
         self.batchReviewChanged.emit()
         self._set_status(
-            f"Batch match complete. Review {review_count + not_found_count:,} entry/entries "
-            f"({len(auto_identities):,} exact match(es) auto-queued)."
+            f"Batch match complete. {len(auto_identities):,} exact match(es) accepted; "
+            f"{review_count + not_found_count:,} entry/entries need review."
         )
         self.batchImportReady.emit()
-
     @Slot()
     def applyBatchImportSelections(self):  # noqa: N802 - QML API
         chosen_identities = [
@@ -1698,13 +1700,13 @@ class TJAPlaylisterBridge(QObject):
 
         if not combined:
             self._warn("NO MATCHES SELECTED",
-                       "Select at least one match to populate the browser.")
+                       "No songs have been accepted. Select a candidate to populate the browser.")
             return
 
-        self._apply_batch_to_browser(combined)
-        self.batchImportCompleted.emit()
+        if self._apply_batch_to_browser(combined):
+            self.batchImportCompleted.emit()
 
-    def _apply_batch_to_browser(self, identities: list[str], total_queries: int | None = None) -> None:
+    def _apply_batch_to_browser(self, identities: list[str], total_queries: int | None = None) -> bool:
         valid_identities: list[str] = []
         seen: set[str] = set()
         for identity in identities:
@@ -1716,19 +1718,29 @@ class TJAPlaylisterBridge(QObject):
                 valid_identities.append(identity)
 
         if not valid_identities:
-            self._warn("NO PLAYLISTABLE MATCHES",
-                       "None of the matched songs have valid chart hashes to select in the browser.")
-            return
+            self._warn(
+                "NO PLAYLISTABLE MATCHES",
+                "The accepted matches no longer resolve to playlistable catalog entries. Refresh the library and retry the import."
+            )
+            return False
 
         self.songs_source.clear_selected()
         self.songs_source.set_selected_many(valid_identities, True)
-        self._selected_count = sum(bool(row.get("selected"))
-                                   for row in self._catalog_rows)
+        self._selected_count = sum(bool(row.get("selected")) for row in self._catalog_rows)
         self.selectionChanged.emit()
 
+        # Clear all previous catalog state before applying the batch-only view.
+        self.songs_proxy.clear_batch_filter()
         self.songs_proxy.set_search("")
-        self.searchResetRequested.emit()
+        self.songs_proxy.set_platform("All platforms")
+        self.songs_proxy.set_version("All versions")
+        self.songs_proxy.set_category("All categories")
+        self.songs_proxy.set_show_selected(False)
         self.songs_proxy.set_batch_filter(valid_identities)
+
+        self.filtersChanged.emit()
+        self.searchResetRequested.emit()
+        self.filterControlsReset.emit()
         self.batchFilterChanged.emit()
         self.visibleCountChanged.emit()
         self.catalogViewReset.emit()
@@ -1737,15 +1749,15 @@ class TJAPlaylisterBridge(QObject):
 
         if total_queries is not None:
             self._set_status(
-                f"All {total_queries:,} batch title(s) matched exactly. "
-                f"Populated browser with {len(valid_identities):,} selected song(s)."
+                f"Automatically accepted {total_queries:,} exact batch entr{'y' if total_queries == 1 else 'ies'}. "
+                f"Populated browser with {len(valid_identities):,} unique song(s)."
             )
         else:
             self._set_status(
                 f"Populated browser with {len(valid_identities):,} batch-matched song(s). "
-                "Filters and Arrange By apply to this list; search or click × to reset."
+                "Previous catalog filters were cleared; search or click Ã— to reset the batch view."
             )
-    
+        return True
     @Slot(int, bool)
     def setBatchCandidateSelected(self, row_index: int, selected: bool):  # noqa: N802 - QML API
         if self.batch_review_model.set_selected(row_index, selected):
