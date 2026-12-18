@@ -1327,8 +1327,54 @@ class TJAPlaylisterBridge(QObject):
         self._chart_analysis_worker = worker
         thread.start()
 
-    @Slot(int, int, str)
-    def _on_chart_analysis_progress(self, current: int, total: int, source_path: str) -> None:
+    @Slot(str)
+    def analyzeChartPath(self, source_path: str):  # noqa: N802 - QML API
+        """Open the DNA Profile for a chart path returned by DNA Explorer."""
+        if self._chart_analysis_busy:
+            self._set_status("A CHART DNA analysis is already running.")
+            return
+
+        try:
+            root = self._songs_root.resolve(strict=True)
+            chart = (root / Path(str(source_path or ""))).resolve(strict=True)
+            chart.relative_to(root)
+        except (OSError, RuntimeError, ValueError):
+            self._warn(
+                "CHART FILE NOT FOUND",
+                "This DNA Explorer result no longer points to a chart inside the configured Songs folder.",
+            )
+            return
+
+        if not chart.is_file() or chart.suffix.casefold() != ".tja":
+            self._warn(
+                "CHART FILE NOT FOUND",
+                "This DNA Explorer result no longer points to an available TJA file.",
+            )
+            return
+
+        target_key = os.path.normcase(os.path.abspath(str(chart))).casefold()
+        for row in self.songs_source.rows:
+            raw_paths = row.get("paths") or [row.get("path")]
+            for raw_path in raw_paths:
+                if not raw_path:
+                    continue
+                candidate = Path(str(raw_path)).expanduser()
+                if not candidate.is_absolute():
+                    candidate = root / candidate
+                candidate_key = os.path.normcase(
+                    os.path.abspath(str(candidate.resolve(strict=False)))
+                ).casefold()
+                if candidate_key == target_key:
+                    identity = str(row.get("identity") or "")
+                    if identity:
+                        self.analyzeChart(identity)
+                        return
+
+        self._warn(
+            "CHART NOT IN CATALOG",
+            "This DNA Explorer result is no longer represented in the current Songs catalog. Refresh the library and try again.",
+        )
+
     @Slot(int, int, str)
     def _on_chart_analysis_progress(self, current: int, total: int, source_path: str) -> None:
         self._chart_analysis_progress = int(current)
@@ -1499,8 +1545,6 @@ class TJAPlaylisterBridge(QObject):
 
     @Slot(str)
     def openPatternChartFolder(self, source_path: str):  # noqa: N802 - QML API
-    @Slot(str)
-    def openPatternChartFolder(self, source_path: str):  # noqa: N802 - QML API
         """Open the folder for a relative chart path from a DNA Explorer result."""
         try:
             root = self._songs_root.resolve(strict=True)
@@ -1580,8 +1624,6 @@ class TJAPlaylisterBridge(QObject):
             return
         self._start_chart_analysis_paths([str(chart)])
 
-    @Slot(int)
-    def playPlaylistSong(self, index: int):  # noqa: N802 - QML API
     @Slot(int)
     def playPlaylistSong(self, index: int):  # noqa: N802 - QML API
         if not (0 <= index < len(self._playlist_rows)):

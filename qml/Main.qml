@@ -2334,6 +2334,18 @@ ApplicationWindow {
                                             ToolTip.text: "Open this playlist track's DNA Profile"
                                             onClicked: bridge.analyzePlaylistSong(index)
                                         }
+                                        DnaFlatButton {
+                                            hostWindow: window
+                                            text: "DNA"
+                                            accent: window.taikoYellow
+                                            quiet: true
+                                            padding: 4
+                                            Layout.preferredWidth: 42
+                                            Layout.preferredHeight: 30
+                                            enabled: model.available && model.identity.length > 0 && !bridge.chartAnalysisBusy
+                                            ToolTip.text: "Open this song's DNA Profile"
+                                            onClicked: bridge.analyzeChart(model.identity)
+                                        }
                                         SongActionButton { glyph: "📂"; accent: window.taikoYellow; enabled: model.available; ToolTip.text: "Open the folder containing this TJA chart"; onClicked: bridge.openPlaylistSongFolder(index) }
                                         SongActionButton { glyph: "▶"; accent: window.blue; enabled: model.available; ToolTip.text: "Play this chart's associated audio"; onClicked: bridge.playPlaylistSong(index) }
                                         FlatButton { text: "↑"; accent: window.line; quiet: true; Layout.preferredWidth: 25; ToolTip.text: "Move up"; enabled: index > 0; onClicked: bridge.movePlaylistSong(index, -1) }

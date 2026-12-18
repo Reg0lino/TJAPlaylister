@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
 """Apply the Chart DNA Profile entry UI fixes to TJAPlaylister.
 
-Targets the current Reg0lino/TJAPlaylister main-branch layout. The patcher also
-repairs the exact duplicated _on_chart_analysis_progress header produced by the
-previous local patch attempt. It refuses unexpected source layouts rather than
-making speculative edits.
+Targets the current Reg0lino/TJAPlaylister main-branch layout. The patcher
+also repairs adjacent duplicate @Slot/method headers left by the previous local
+patch attempt. It refuses unexpected source layouts rather than making speculative edits.
 """
 from __future__ import annotations
 
@@ -151,22 +150,47 @@ def fail(message: str) -> None:
     raise RuntimeError(message)
 
 
-def repair_duplicate_progress_header(app_text: str) -> tuple[str, bool]:
-    count = app_text.count(PROGRESS_HEADER)
-    if count == 1:
-        return app_text, False
-    if count == 2 and (PROGRESS_HEADER + PROGRESS_HEADER) in app_text:
-        return app_text.replace(PROGRESS_HEADER + PROGRESS_HEADER, PROGRESS_HEADER, 1), True
-    if count == 0:
-        fail("Could not find _on_chart_analysis_progress in tja_playlister_app.py.")
-    fail(
-        "Found multiple progress-method headers, but not the exact adjacent duplicate "
-        "shown in the reported error. No files were changed."
-    )
+def repair_adjacent_duplicate_method_headers(app_text: str) -> tuple[str, list[str]]:
+    """Remove repeated adjacent @Slot + def header pairs, keeping one copy.
+
+    A previous patch run could duplicate more than one method declaration. The
+    duplicate pair contains no executable body, so retaining its first copy and
+    dropping the immediately repeated pair restores the original method body.
+    This deliberately requires the two decorator lines and two def lines to be
+    byte-for-byte identical; unrelated or non-adjacent definitions are untouched.
+    """
+    lines = app_text.splitlines(keepends=True)
+    repaired_methods: list[str] = []
+    output: list[str] = []
+    index = 0
+
+    while index < len(lines):
+        if index + 3 < len(lines):
+            decorator = lines[index]
+            definition = lines[index + 1]
+            duplicate_decorator = lines[index + 2]
+            duplicate_definition = lines[index + 3]
+            indentation = decorator[:len(decorator) - len(decorator.lstrip())]
+            is_slot = decorator.lstrip().startswith("@Slot(")
+            is_definition = definition.startswith(indentation + "def ")
+            exact_duplicate = decorator == duplicate_decorator and definition == duplicate_definition
+            if indentation == "    " and is_slot and is_definition and exact_duplicate:
+                method_match = re.match(r"\s*def\s+([A-Za-z_]\w*)\s*\(", definition)
+                method_name = method_match.group(1) if method_match else "<unknown>"
+                repaired_methods.append(method_name)
+                output.extend((decorator, definition))
+                index += 4
+                continue
+
+        output.append(lines[index])
+        index += 1
+
+    repaired_text = "".join(output)
+    return repaired_text, repaired_methods
 
 
-def patch_app(app_text: str) -> tuple[str, bool, bool]:
-    app_text, repaired = repair_duplicate_progress_header(app_text)
+def patch_app(app_text: str) -> tuple[str, list[str], bool]:
+    app_text, repaired_methods = repair_adjacent_duplicate_method_headers(app_text)
     method_marker = re.search(r"(?m)^    def analyzeChartPath\(", app_text)
     added_method = False
     if method_marker:
@@ -193,7 +217,7 @@ def patch_app(app_text: str) -> tuple[str, bool, bool]:
         ast.parse(app_text, filename="tja_playlister_app.py")
     except SyntaxError as exc:
         fail(f"tja_playlister_app.py still has a syntax error after the targeted repair: {exc}")
-    return app_text, repaired, added_method
+    return app_text, repaired_methods, added_method
 
 
 def insert_before_action(text: str, action_marker: str, button_source: str, label: str,
@@ -327,7 +351,7 @@ def main() -> int:
         return 2
 
     originals = {key: path.read_text(encoding="utf-8") for key, path in paths.items() if key != "test"}
-    app_new, app_repaired, app_added_path_action = patch_app(originals["app"])
+    app_new, repaired_methods, app_added_path_action = patch_app(originals["app"])
     main_new, main_added_button = patch_main(originals["main"])
     explorer_new, filter_changed, explorer_added_button = patch_explorer(originals["explorer"])
     test_new = TEST_FILE
@@ -368,7 +392,10 @@ def main() -> int:
         return 1
 
     print(f"{PATCH_NAME} applied.")
-    print(f"  Repaired duplicate chart-analysis progress header: {'yes' if app_repaired else 'not needed'}")
+    print(
+        "  Repaired duplicate method headers: "
+        + (", ".join(repaired_methods) if repaired_methods else "none")
+    )
     print(f"  Added safe DNA Explorer path action: {'yes' if app_added_path_action else 'already present'}")
     print(f"  Added playlist DNA button: {'yes' if main_added_button else 'already present'}")
     print(f"  Added Explorer result DNA button: {'yes' if explorer_added_button else 'already present'}")
