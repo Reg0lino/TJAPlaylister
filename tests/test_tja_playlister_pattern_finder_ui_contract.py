@@ -52,8 +52,8 @@ class PatternFinderUiContractTests(unittest.TestCase):
         self.assertIn("property int kindIndex: 2", self.qml)
         self.assertIn('model: ["TRIPLES", "QUADS", "ALL"]', self.qml)
         self.assertIn('text: "DNA"', self.qml)
-        self.assertIn("backend.analyzePatternChart(modelData.source_path)", self.qml)
-        self.assertIn("def analyzePatternChart(self, source_path: str)", self.app)
+        self.assertIn("backend.analyzeChartPath(modelData.source_path)", self.qml)
+        self.assertIn("def analyzeChartPath(self, source_path: str)", self.app)
         self.assertIn("def _start_chart_analysis_paths(self, paths: list[str])", self.app)
 
 
