@@ -12,7 +12,7 @@ class PatternFinderUiContractTests(unittest.TestCase):
         cls.app = (root / "tja_playlister_app.py").read_text(encoding="utf-8")
 
     def test_library_analysis_is_available_from_the_main_header(self):
-        self.assertIn('text: "◎ PATTERN FINDER"', self.qml)
+        self.assertIn('text: "◎ DNA EXPLORER"', self.qml)
         self.assertIn("backend.runPatternFinder(patternFinderDialog.scopeCode())", self.qml)
         self.assertIn("def runPatternFinder(self, scope: str)", self.app)
 
@@ -44,9 +44,17 @@ class PatternFinderUiContractTests(unittest.TestCase):
         self.assertIn("class PatternFinderWorker(QObject):", self.app)
         self.assertIn("_pattern_finder_thread", self.app)
         self.assertIn("pattern_thread.wait()", self.app)
-        self.assertIn("Wait for whole-library Pattern Finder analysis to finish before refreshing Songs.", self.app)
-        self.assertIn("Wait for whole-library Pattern Finder analysis to finish before changing the Songs folder.", self.app)
+        self.assertIn("Wait for whole-library DNA Explorer analysis to finish before refreshing Songs.", self.app)
+        self.assertIn("Wait for whole-library DNA Explorer analysis to finish before changing the Songs folder.", self.app)
         self.assertIn('enabled: !backend.patternFinderBusy', self.qml)
+
+    def test_dna_explorer_defaults_to_all_and_results_open_dna_profiles(self):
+        self.assertIn("property int kindIndex: 2", self.qml)
+        self.assertIn('model: ["TRIPLES", "QUADS", "ALL"]', self.qml)
+        self.assertIn('text: "DNA"', self.qml)
+        self.assertIn("backend.analyzePatternChart(modelData.source_path)", self.qml)
+        self.assertIn("def analyzePatternChart(self, source_path: str)", self.app)
+        self.assertIn("def _start_chart_analysis_paths(self, paths: list[str])", self.app)
 
 
 if __name__ == "__main__":

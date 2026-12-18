@@ -12,7 +12,7 @@ class PatternFinderLayoutUiContractTests(unittest.TestCase):
         cls.dialog = cls.qml
 
     def test_pattern_finder_uses_fixed_responsive_dialog_without_native_title_header(self):
-        self.assertIn('title: "Pattern Finder"', self.dialog)
+        self.assertIn('title: "DNA Explorer"', self.dialog)
         self.assertIn("Window {", self.dialog)
         self.assertIn("modality: Qt.NonModal", self.dialog)
         self.assertIn("minimumWidth: 900", self.dialog)
@@ -29,7 +29,7 @@ class PatternFinderLayoutUiContractTests(unittest.TestCase):
         self.assertNotIn("ScrollView {", self.dialog)
 
     def test_header_and_footer_remain_fixed_and_readable(self):
-        self.assertIn('text: "PATTERN FINDER"', self.dialog)
+        self.assertIn('text: "DNA EXPLORER"', self.dialog)
         self.assertIn('text: "DONE"', self.dialog)
         self.assertIn("Focused scans never overwrite", self.dialog)
         self.assertIn("Math.round(13 * hostWindow.baseFontScale)", self.dialog)

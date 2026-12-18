@@ -559,6 +559,49 @@ Window {
                     }
 
                     Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: hostWindow.line }
+
+                    Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: hostWindow.line }
+                    Text { text: "DENSE PASSAGES  ·  1.75× AVERAGE MEASURE NPS"; color: hostWindow.taikoYellow; font.bold: true; font.pixelSize: Math.round(15 * hostWindow.baseFontScale) }
+                    Repeater {
+                        model: chartAnalysisDialog.metrics.density.dense_passages || []
+                        delegate: ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 3
+                            Text {
+                                Layout.fillWidth: true
+                                text: "MEASURES " + modelData.start_measure + (modelData.end_measure !== modelData.start_measure ? "–" + modelData.end_measure : "")
+                                      + "  ·  " + modelData.measure_count + " bar(s)  ·  " + modelData.hits + " hits"
+                                color: hostWindow.textMain
+                                font.bold: true
+                                font.pixelSize: Math.round(13 * hostWindow.baseFontScale)
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                text: "Average " + Number(modelData.average_nps || 0).toFixed(2) + " NPS  ·  Peak " + Number(modelData.peak_nps || 0).toFixed(2)
+                                      + " NPS at measure " + modelData.peak_measure + "  ·  " + Number(modelData.duration_seconds || 0).toFixed(2) + " sec"
+                                color: hostWindow.textSecondary
+                                wrapMode: Text.WordWrap
+                                font.pixelSize: Math.round(12 * hostWindow.baseFontScale)
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                visible: Number(modelData.gogo_measure_count || 0) > 0
+                                text: "Includes Go-Go in " + modelData.gogo_measure_count + " of " + modelData.measure_count + " measure(s)."
+                                color: hostWindow.muted
+                                font.pixelSize: Math.round(12 * hostWindow.baseFontScale)
+                            }
+                            Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: "#242424" }
+                        }
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        visible: (chartAnalysisDialog.metrics.density.dense_passages || []).length === 0
+                        text: "No measures reach 1.75× this chart's average measure NPS."
+                        color: hostWindow.muted
+                        wrapMode: Text.WordWrap
+                        font.pixelSize: Math.round(12 * hostWindow.baseFontScale)
+                    }
+
                     Text { text: "MECHANICS & TIMING"; color: hostWindow.taikoYellow; font.bold: true; font.pixelSize: Math.round(15 * hostWindow.baseFontScale) }
                     Text {
                         Layout.fillWidth: true

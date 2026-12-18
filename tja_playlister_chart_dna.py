@@ -13,11 +13,18 @@ from typing import Any, Callable, Iterable
 
 from tja_playlister_analysis import analyze_tja_file
 from tja_playlister_analysis_store import AnalysisStoreError, TjaAnalysisStore
-from tja_playlister_chart_dna_tags import TAG_RULES_VERSION, classify_chart_metrics
+from tja_playlister_chart_dna_tags import TAG_RULES_VERSION, build_dense_passages, classify_chart_metrics
 from tja_playlister_pattern_finder import load_density_calibration
 from tja_playlister_analysis_manifest import update_analysis_manifest
 
 ProgressCallback = Callable[[int, int, str], None]
+
+
+def _attach_dense_passages(metrics: dict[str, Any]) -> None:
+    """Attach view-only passage details derived from existing measure records."""
+    density = metrics.get("density")
+    if isinstance(density, dict):
+        density["dense_passages"] = build_dense_passages(metrics)
 
 
 def _add_descriptive_tags(
@@ -27,7 +34,10 @@ def _add_descriptive_tags(
     """Enrich a view copy with independently versioned course/branch tags."""
     enriched = json.loads(json.dumps(analysis, ensure_ascii=False, allow_nan=False))
     for course in enriched.get("courses", []):
-        course["tags"] = classify_chart_metrics(course.get("common") or {}, density_calibration)
+        common_metrics = course.get("common") or {}
+        if isinstance(common_metrics, dict):
+            _attach_dense_passages(common_metrics)
+        course["tags"] = classify_chart_metrics(common_metrics, density_calibration)
         branch_sections = course.get("branch_sections", [])
         if branch_sections:
             course["tags"].append({
@@ -39,7 +49,10 @@ def _add_descriptive_tags(
             })
         for section in branch_sections:
             for branch in section.get("branches", {}).values():
-                branch["tags"] = classify_chart_metrics(branch.get("metrics") or {}, density_calibration)
+                branch_metrics = branch.get("metrics") or {}
+                if isinstance(branch_metrics, dict):
+                    _attach_dense_passages(branch_metrics)
+                branch["tags"] = classify_chart_metrics(branch_metrics, density_calibration)
     return enriched
 
 

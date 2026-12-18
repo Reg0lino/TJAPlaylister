@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-TAG_RULES_VERSION = 2
+TAG_RULES_VERSION = 3
 
 # These are explicit initial classification rules, not library-relative bands.
 # Low/Medium/High overall density labels are intentionally deferred until the
@@ -62,6 +62,76 @@ def _add(
         "evidence": evidence,
         "rules_version": TAG_RULES_VERSION,
     })
+
+
+def build_dense_passages(
+    metrics: Mapping[str, Any] | None,
+    *,
+    threshold_ratio: float = DENSITY_PEAK_RATIO,
+) -> list[dict[str, Any]]:
+    """Group adjacent measures whose NPS reaches the chart-relative peak threshold.
+
+    The source measure records are already cached by the parser. These passages
+    are derived for the current view, so changing this presentation rule does
+    not invalidate or rewrite the per-chart analysis cache.
+    """
+    density = _mapping(_mapping(metrics).get("density"))
+    average_nps = _number(density.get("average_measure_nps"), -1.0)
+    ratio = _number(threshold_ratio, DENSITY_PEAK_RATIO)
+    if average_nps <= 0 or ratio <= 1.0:
+        return []
+
+    threshold_nps = average_nps * ratio
+    candidates: list[dict[str, Any]] = []
+    for raw_measure in density.get("measures") or []:
+        measure = _mapping(raw_measure)
+        measure_number = int(_number(measure.get("measure"), -1))
+        hits = max(0, int(_number(measure.get("hits"))))
+        duration = max(0.0, _number(measure.get("duration_seconds")))
+        nps = _number(measure.get("nps"), -1.0)
+        if measure_number < 1 or hits < 1 or duration <= 0 or nps < threshold_nps:
+            continue
+        candidates.append({
+            "measure": measure_number,
+            "hits": hits,
+            "duration_seconds": duration,
+            "nps": nps,
+            "gogo": bool(measure.get("gogo")),
+        })
+
+    if not candidates:
+        return []
+
+    groups: list[list[dict[str, Any]]] = []
+    current: list[dict[str, Any]] = []
+    for candidate in candidates:
+        if current and candidate["measure"] != current[-1]["measure"] + 1:
+            groups.append(current)
+            current = []
+        current.append(candidate)
+    if current:
+        groups.append(current)
+
+    passages: list[dict[str, Any]] = []
+    for group in groups:
+        hits = sum(item["hits"] for item in group)
+        duration = sum(item["duration_seconds"] for item in group)
+        peak = max(group, key=lambda item: (item["nps"], -item["measure"]))
+        passages.append({
+            "start_measure": group[0]["measure"],
+            "end_measure": group[-1]["measure"],
+            "measure_count": len(group),
+            "hits": hits,
+            "duration_seconds": round(duration, 4),
+            "average_nps": round(hits / duration, 4) if duration > 0 else None,
+            "peak_nps": round(peak["nps"], 4),
+            "peak_measure": peak["measure"],
+            "peak_ratio": round(peak["nps"] / average_nps, 4),
+            "threshold_nps": round(threshold_nps, 4),
+            "contains_gogo": any(item["gogo"] for item in group),
+            "gogo_measure_count": sum(1 for item in group if item["gogo"]),
+        })
+    return passages
 
 
 def classify_chart_metrics(
@@ -172,12 +242,24 @@ def classify_chart_metrics(
     average_value = _number(average_measure_nps, -1.0)
     maximum_value = _number(maximum_measure_nps, -1.0)
     measure_count = int(_number(timing.get("measure_count")))
+    dense_passages = build_dense_passages(root)
     if measure_count >= 2 and average_value > 0 and maximum_value >= average_value * DENSITY_PEAK_RATIO:
         ratio = maximum_value / average_value
+        passage_evidence = dense_passages[:5]
+        passage_text = (
+            f" {len(dense_passages)} contiguous dense passage(s) meet the threshold."
+            if dense_passages else " Detailed passage locations are unavailable in this record."
+        )
         _add(
             tags, "Density", "Density Peaks",
-            f"The densest measure is {ratio:.2f}× the average measure NPS (rule: at least {DENSITY_PEAK_RATIO:.2f}×).",
-            {"average_measure_nps": average_value, "maximum_measure_nps": maximum_value, "peak_ratio": round(ratio, 4)},
+            f"The densest measure is {ratio:.2f}× the average measure NPS (rule: at least {DENSITY_PEAK_RATIO:.2f}×)." + passage_text,
+            {
+                "average_measure_nps": average_value,
+                "maximum_measure_nps": maximum_value,
+                "peak_ratio": round(ratio, 4),
+                "passage_count": len(dense_passages),
+                "passages": passage_evidence,
+            },
         )
 
     # Library-relative density bands are enabled only after a whole-library

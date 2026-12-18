@@ -9,7 +9,7 @@ Window {
         property int playlistCount: 0
         property bool allowClose: false
         visible: false
-        title: "Pattern Finder"
+        title: "DNA Explorer"
         transientParent: hostWindow
         modality: Qt.NonModal
         flags: Qt.Window | Qt.WindowTitleHint | Qt.WindowSystemMenuHint | Qt.WindowCloseButtonHint | Qt.WindowMinMaxButtonsHint
@@ -23,7 +23,7 @@ Window {
 
         property var indexData: ({})
         property string selectedPatternKey: ""
-        property int kindIndex: 0
+        property int kindIndex: 2
         property int scopeIndex: 0
         property var selectedMatchPaths: []
 
@@ -161,14 +161,14 @@ Window {
                     Layout.fillWidth: true
                     spacing: 2
                     Text {
-                        text: "PATTERN FINDER"
+                        text: "DNA EXPLORER"
                         color: hostWindow.taikoYellow
                         font.pixelSize: Math.round(22 * hostWindow.baseFontScale)
                         font.bold: true
                         font.letterSpacing: 1.0
                     }
                     Text {
-                        text: "CROSS-CHART NOTE PATTERNS"
+                        text: "CROSS-CHART RHYTHM DNA"
                         color: hostWindow.textSecondary
                         font.pixelSize: Math.round(13 * hostWindow.baseFontScale)
                         font.bold: true
@@ -316,7 +316,7 @@ Window {
                             Layout.fillWidth: true
                             Text {
                                 Layout.fillWidth: true
-                                text: "PATTERN SIGNATURES"
+                                text: "RHYTHM SIGNATURES"
                                 color: hostWindow.taikoYellow
                                 font.bold: true
                                 font.pixelSize: Math.round(17 * hostWindow.baseFontScale)
@@ -550,6 +550,15 @@ Window {
                                         }
                                         DnaFlatButton {
                                             hostWindow: patternFinderDialog.hostWindow
+                                            text: "DNA"
+                                            accent: hostWindow.taikoYellow
+                                            quiet: true
+                                            enabled: !backend.chartAnalysisBusy && !backend.patternFinderBusy
+                                            ToolTip.text: "Open this matched chart's DNA Profile"
+                                            onClicked: backend.analyzePatternChart(modelData.source_path)
+                                        }
+                                        DnaFlatButton {
+                                            hostWindow: patternFinderDialog.hostWindow
                     text: patternFinderDialog.isMatchSelected(modelData.source_path) ? "SELECTED" : "SELECT"
                                             accent: hostWindow.taikoYellow
                                             quiet: true
@@ -646,7 +655,7 @@ Window {
             Text { text: "ANALYSIS IN PROGRESS"; color: hostWindow.taikoYellow; font.pixelSize: Math.round(19 * hostWindow.baseFontScale); font.bold: true }
             Text {
                 Layout.fillWidth: true
-                text: "A Pattern Finder scan is still running. Closing this window will not cancel the scan; it will continue in the background and its results will be available when you reopen Pattern Finder."
+                text: "A DNA Explorer scan is still running. Closing this window will not cancel the scan; it will continue in the background and its results will be available when you reopen DNA Explorer."
                 color: hostWindow.textMain
                 font.pixelSize: Math.round(14 * hostWindow.baseFontScale)
                 wrapMode: Text.WordWrap

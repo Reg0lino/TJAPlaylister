@@ -35,6 +35,7 @@ class ChartDnaOrchestrationTests(unittest.TestCase):
         self.assertFalse(results[0]["cached"])
         self.assertEqual(results[0]["source_path"], "Pack A/Chart.tja")
         self.assertEqual(results[0]["analysis"]["courses"][0]["common"]["notes"]["total_hits"], 4)
+        self.assertIn("dense_passages", results[0]["analysis"]["courses"][0]["common"]["density"])
         self.assertEqual(len(list(self.analysis.glob("chart_*.json"))), 1)
 
     def test_second_request_reuses_cache(self) -> None:

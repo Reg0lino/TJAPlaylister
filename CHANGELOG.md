@@ -2,6 +2,23 @@
 
 Notable changes to TJAPlaylister are recorded here. This is a project changelog, not an exhaustive commit log.
 
+## 2026-12-18 — DNA Explorer result and playlist actions
+
+### Improved
+- Added direct DNA Profile actions to playlist entries and DNA Explorer match results.
+- Set the DNA Explorer rhythm filter to **ALL** by default while retaining separate Triples and Quads filters.
+- Reused the existing background Chart DNA worker and cached analysis store; no cache/schema migration is required.
+
+## 2026-12-18 — DNA Explorer and dense passages
+
+### Added
+- Renamed the user-facing Pattern Finder experience to **DNA Explorer**; the compact song-card action is described as a **DNA Profile**. Internal bridge/API identifiers remain unchanged.
+- Derived contiguous dense-measure passages for each common and branch-specific chart path, including exact measure ranges, average/peak NPS, hit totals, duration, and Go-Go context.
+- Added a DENSE PASSAGES section to the Chart DNA report and expanded Density Peaks tag evidence with passage summaries.
+
+### Improved
+- Dense passages are derived from already-cached measure records in the analysis view. No analyzer/schema bump or full-library cache rebuild is required.
+
 ## 2026-12-18 — CHART DNA meter detection
 
 ### Added

@@ -53,5 +53,12 @@ class ChartDnaUiContractTests(unittest.TestCase):
         self.assertIn("selectedPatternSignature = \"\"", self.qml)
 
 
+    def test_dense_passages_show_measure_ranges_and_peak_context(self):
+        self.assertIn("DENSE PASSAGES", self.qml)
+        self.assertIn("dense_passages", self.qml)
+        self.assertIn("peak_measure", self.qml)
+        self.assertIn("gogo_measure_count", self.qml)
+
+
 if __name__ == "__main__":
     unittest.main()

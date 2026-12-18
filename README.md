@@ -53,8 +53,8 @@ It scans the installed Songs library, provides search and metadata filters, and 
 - Dark interface with Taiko-inspired category colors.
 - Global UI zoom with a saved setting.
 - Selection, select-visible, and deselect-all controls.
-- Compact **DNA** action on each song card, alongside the folder and play actions.
-- Pattern Finder and individual Chart DNA open in separate, non-modal Qt Quick windows rather than constrained popup overlays.
+- Compact **DNA Profile** actions on catalog cards and playlist entries, alongside folder and play actions. DNA Explorer match rows also provide a direct DNA Profile action.
+- DNA Explorer and individual Chart DNA open in separate, non-modal Qt Quick windows rather than constrained popup overlays.
 - Large warning dialogs for actions blocked by unsaved changes or other conditions that need the user's attention.
 
 ### CHART DNA analysis
@@ -67,14 +67,14 @@ It scans the installed Songs library, provides search and metadata filters, and 
 - Writes a lightweight `analysis_manifest.json` containing cache coverage and the most recent analysis summary. Individual chart JSON records remain authoritative.
 - Keeps library density calibration separately in `density_calibration.json`.
 
-### Pattern Finder and Tag Finder
+### DNA Explorer and Tag Finder
 
-- Pattern Finder aggregates cross-chart triple and quad rhythm signatures, treating Don/Big Don as D and Ka/Big Ka as K while retaining occurrence-level note-size details.
+- DNA Explorer aggregates cross-chart triple and quad rhythm signatures, treating Don/Big Don as D and Ka/Big Ka as K while retaining occurrence-level note-size details. Its filter defaults to ALL signatures, with Triples and Quads available individually. Matched chart rows can open that chart's DNA Profile.
 - Analysis can be scoped to selected playlist tracks, the current playlist, selected catalog tracks, or the entire library. A whole-library scan is only run when explicitly selected.
 - Selected matching charts can be added to the current playlist without changing existing playlist order or adding duplicate entries.
 - Tag Finder applies explainable chart-metric classification rules and supports combined tag matching with ANY or ALL logic.
 - Focused scans reuse the same per-chart JSON cache. Playlist/catalog scans do not overwrite the saved whole-library density calibration.
-- Pattern Finder and individual Chart DNA use independent windows with fixed headers/footers and their own content scrolling.
+- DNA Explorer and individual Chart DNA use independent windows with fixed headers/footers and their own content scrolling.
 
 ## Playlist storage
 

@@ -965,7 +965,7 @@ class TJAPlaylisterBridge(QObject):
     @Slot()
     def refreshLibrary(self):  # noqa: N802 - QML API
         if self._pattern_finder_busy:
-            self._set_status("Wait for whole-library Pattern Finder analysis to finish before refreshing Songs.")
+            self._set_status("Wait for whole-library DNA Explorer analysis to finish before refreshing Songs.")
             return
         if self._busy:
             return
@@ -1063,7 +1063,7 @@ class TJAPlaylisterBridge(QObject):
     def chooseSongsRoot(self, path: str):  # noqa: N802 - QML API
         candidate = Path(str(path or "")).expanduser()
         if self._pattern_finder_busy:
-            self._warn("ANALYSIS IN PROGRESS", "Wait for whole-library Pattern Finder analysis to finish before changing the Songs folder.")
+            self._warn("ANALYSIS IN PROGRESS", "Wait for whole-library DNA Explorer analysis to finish before changing the Songs folder.")
             return
         if self._dirty:
             self._warn("SAVE OR REVERT FIRST", "You have unsaved playlist changes. Save or revert the current playlist before changing the Songs folder.")
@@ -1274,6 +1274,61 @@ class TJAPlaylisterBridge(QObject):
         self._chart_analysis_worker = worker
         thread.start()
 
+    def _start_chart_analysis_paths(self, paths: list[str]) -> None:
+        """Run read-only DNA analysis for already-resolved physical TJA paths."""
+        if self._chart_analysis_busy:
+            self._set_status("A CHART DNA analysis is already running.")
+            return
+        normalized: list[str] = []
+        seen: set[str] = set()
+        for raw_path in paths:
+            path = Path(str(raw_path or "")).expanduser()
+            try:
+                path = path.resolve(strict=True)
+            except (OSError, RuntimeError):
+                continue
+            if not path.is_file() or path.suffix.casefold() != ".tja":
+                continue
+            key = os.path.normcase(os.path.abspath(str(path))).casefold()
+            if key not in seen:
+                seen.add(key)
+                normalized.append(str(path))
+        if not normalized:
+            self._warn("TJA FILE NOT FOUND", "No available physical TJA chart was found for DNA analysis.")
+            return
+
+        self._chart_analysis_busy = True
+        self._chart_analysis_json = "[]"
+        self._chart_analysis_error = ""
+        self._chart_analysis_progress = 0
+        self._chart_analysis_progress_total = len(normalized)
+        self._chart_analysis_status = "Preparing chart analysis…"
+        self.chartAnalysisChanged.emit()
+        self.chartAnalysisRequested.emit()
+
+        thread = QThread(self)
+        worker = ChartAnalysisWorker(
+            normalized,
+            self._songs_root,
+            Path(__file__).resolve().parent / "tja_analysis",
+        )
+        worker.moveToThread(thread)
+        thread.started.connect(worker.run)
+        worker.progress.connect(self._on_chart_analysis_progress)
+        worker.finished.connect(self._on_chart_analysis_finished)
+        worker.failed.connect(self._on_chart_analysis_failed)
+        worker.finished.connect(thread.quit)
+        worker.failed.connect(thread.quit)
+        worker.finished.connect(worker.deleteLater)
+        worker.failed.connect(worker.deleteLater)
+        thread.finished.connect(thread.deleteLater)
+        thread.finished.connect(self._on_chart_analysis_thread_finished)
+        self._chart_analysis_thread = thread
+        self._chart_analysis_worker = worker
+        thread.start()
+
+    @Slot(int, int, str)
+    def _on_chart_analysis_progress(self, current: int, total: int, source_path: str) -> None:
     @Slot(int, int, str)
     def _on_chart_analysis_progress(self, current: int, total: int, source_path: str) -> None:
         self._chart_analysis_progress = int(current)
@@ -1313,7 +1368,7 @@ class TJAPlaylisterBridge(QObject):
             self._set_status("A CHART DNA analysis is already running.")
             return
         if self._busy:
-            self._set_status("Wait for the Songs catalog scan to finish before running Pattern Finder.")
+            self._set_status("Wait for the Songs catalog scan to finish before running DNA Explorer.")
             return
         if not self._songs_root.is_dir():
             self._warn("SONGS FOLDER NOT FOUND", f"The configured Songs folder does not exist: {self._songs_root}")
@@ -1326,7 +1381,7 @@ class TJAPlaylisterBridge(QObject):
                 str(scope or ""),
             )
         except ValueError as exc:
-            self._warn("INVALID PATTERN FINDER SCOPE", str(exc))
+            self._warn("INVALID DNA EXPLORER SCOPE", str(exc))
             return
         paths = list(selection["paths"])
         if not paths:
@@ -1410,8 +1465,8 @@ class TJAPlaylisterBridge(QObject):
         )
         self.patternFinderChanged.emit()
         self._set_status(
-            f"{self._pattern_finder_scope_label} Pattern Finder ready."
-            if not errors else f"{self._pattern_finder_scope_label} Pattern Finder completed with file errors."
+            f"{self._pattern_finder_scope_label} DNA Explorer ready."
+            if not errors else f"{self._pattern_finder_scope_label} DNA Explorer completed with file errors."
         )
 
     @Slot(str)
@@ -1420,7 +1475,7 @@ class TJAPlaylisterBridge(QObject):
         self._pattern_finder_busy = False
         self._pattern_finder_status = f"{self._pattern_finder_scope_label} analysis failed."
         self.patternFinderChanged.emit()
-        self._set_status("Pattern Finder analysis failed.")
+        self._set_status("DNA Explorer analysis failed.")
 
     @Slot()
     def _on_pattern_finder_thread_finished(self) -> None:
@@ -1428,17 +1483,34 @@ class TJAPlaylisterBridge(QObject):
         self._pattern_finder_thread = None
 
     @Slot(str)
+    def analyzePatternChart(self, source_path: str):  # noqa: N802 - QML API
+        """Open the DNA Profile for a relative chart path returned by DNA Explorer."""
+        try:
+            root = self._songs_root.resolve(strict=True)
+            chart = (root / Path(str(source_path or ""))).resolve(strict=True)
+            chart.relative_to(root)
+        except (OSError, RuntimeError, ValueError):
+            self._warn("CHART FILE NOT FOUND", "This DNA Explorer result no longer points to a chart inside the configured Songs folder.")
+            return
+        if not chart.is_file() or chart.suffix.casefold() != ".tja":
+            self._warn("CHART FILE NOT FOUND", "This DNA Explorer result no longer points to an available TJA chart.")
+            return
+        self._start_chart_analysis_paths([str(chart)])
+
+    @Slot(str)
     def openPatternChartFolder(self, source_path: str):  # noqa: N802 - QML API
-        """Open the folder for a relative chart path from a Pattern Finder result."""
+    @Slot(str)
+    def openPatternChartFolder(self, source_path: str):  # noqa: N802 - QML API
+        """Open the folder for a relative chart path from a DNA Explorer result."""
         try:
             root = self._songs_root.resolve(strict=True)
             chart = (root / Path(str(source_path))).resolve(strict=True)
             chart.relative_to(root)
         except (OSError, RuntimeError, ValueError):
-            self._warn("CHART FOLDER NOT FOUND", "This Pattern Finder result no longer points to a chart inside the configured Songs folder.")
+            self._warn("CHART FOLDER NOT FOUND", "This DNA Explorer result no longer points to a chart inside the configured Songs folder.")
             return
         if not chart.is_file() or chart.suffix.casefold() != ".tja":
-            self._warn("CHART FILE NOT FOUND", "This Pattern Finder result no longer points to an available TJA file.")
+            self._warn("CHART FILE NOT FOUND", "This DNA Explorer result no longer points to an available TJA file.")
             return
         self._open_chart_folder(str(chart))
 
@@ -1483,6 +1555,33 @@ class TJAPlaylisterBridge(QObject):
             return
         self._play_chart_audio(str(row.get("path") or ""), str(row.get("wave") or ""))
 
+    @Slot(int)
+    def analyzePlaylistSong(self, index: int):  # noqa: N802 - QML API
+        """Open the DNA Profile for the physical chart used by a playlist row."""
+        if not (0 <= index < len(self._playlist_rows)):
+            return
+        row = self._playlist_rows[index]
+        chart_path = str(row.get("path") or "")
+        if not chart_path:
+            self._warn("CHART FILE NOT FOUND", "This playlist entry isn't currently present in the installed Songs folder, so it can't be analyzed.")
+            return
+        chart = Path(chart_path).expanduser()
+        try:
+            root = self._songs_root.resolve(strict=True)
+            if not chart.is_absolute():
+                chart = root / chart
+            chart = chart.resolve(strict=True)
+            chart.relative_to(root)
+        except (OSError, RuntimeError, ValueError):
+            self._warn("CHART FILE NOT FOUND", "This playlist entry no longer points to an available chart inside the configured Songs folder.")
+            return
+        if not chart.is_file() or chart.suffix.casefold() != ".tja":
+            self._warn("CHART FILE NOT FOUND", "This playlist entry no longer points to an available TJA chart.")
+            return
+        self._start_chart_analysis_paths([str(chart)])
+
+    @Slot(int)
+    def playPlaylistSong(self, index: int):  # noqa: N802 - QML API
     @Slot(int)
     def playPlaylistSong(self, index: int):  # noqa: N802 - QML API
         if not (0 <= index < len(self._playlist_rows)):
@@ -1807,11 +1906,11 @@ class TJAPlaylisterBridge(QObject):
 
     @Slot(str, result=bool)
     def addPatternFinderMatches(self, source_paths_json: str) -> bool:  # noqa: N802 - QML API
-        """Append selected Pattern Finder matches to the current playlist."""
+        """Append selected DNA Explorer matches to the current playlist."""
         try:
             source_paths = json.loads(str(source_paths_json or "[]"))
         except (TypeError, ValueError, json.JSONDecodeError):
-            self._warn("INVALID PATTERN SELECTION", "The selected Pattern Finder paths could not be read.")
+            self._warn("INVALID PATTERN SELECTION", "The selected DNA Explorer paths could not be read.")
             return False
         if not isinstance(source_paths, list) or not source_paths:
             self._warn("NO PATTERN MATCHES SELECTED", "Select one or more matching chart paths first.")
@@ -1836,7 +1935,7 @@ class TJAPlaylisterBridge(QObject):
             rejected = int(resolution.get("rejected_paths") or 0)
             self._warn(
                 "NO MATCHES IN CURRENT CATALOG",
-                "None of the selected Pattern Finder paths resolve to available catalog charts. "
+                "None of the selected DNA Explorer paths resolve to available catalog charts. "
                 f"{missing:,} missing and {rejected:,} invalid path(s) were ignored.",
             )
             return False

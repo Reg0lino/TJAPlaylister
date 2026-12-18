@@ -7,7 +7,7 @@ from pathlib import Path
 
 from tja_playlister_chart_dna import analyze_chart_paths
 
-from tja_playlister_chart_dna_tags import TAG_RULES_VERSION, classify_chart_metrics
+from tja_playlister_chart_dna_tags import TAG_RULES_VERSION, build_dense_passages, classify_chart_metrics
 
 
 def metrics(**overrides):
@@ -94,6 +94,58 @@ class ChartDnaTagTests(unittest.TestCase):
         self.assertIn("Density Peaks", result)
         self.assertIn("2.00×", result["Density Peaks"]["reason"])
 
+    def test_dense_passages_group_adjacent_measures_and_preserve_peak_context(self):
+        data = metrics(density={
+            "average_measure_nps": 1.625,
+            "maximum_measure_nps": 5.0,
+            "measures": [
+                {"measure": 1, "hits": 0, "duration_seconds": 2.0, "nps": 0.0, "gogo": False},
+                {"measure": 2, "hits": 8, "duration_seconds": 2.0, "nps": 4.0, "gogo": False},
+                {"measure": 3, "hits": 10, "duration_seconds": 2.0, "nps": 5.0, "gogo": True},
+                {"measure": 4, "hits": 0, "duration_seconds": 2.0, "nps": 0.0, "gogo": False},
+                {"measure": 5, "hits": 0, "duration_seconds": 2.0, "nps": 0.0, "gogo": False},
+                {"measure": 6, "hits": 8, "duration_seconds": 2.0, "nps": 4.0, "gogo": False},
+                {"measure": 7, "hits": 0, "duration_seconds": 2.0, "nps": 0.0, "gogo": False},
+                {"measure": 8, "hits": 0, "duration_seconds": 2.0, "nps": 0.0, "gogo": False},
+            ],
+        })
+        passages = build_dense_passages(data)
+        self.assertEqual(
+            [(row["start_measure"], row["end_measure"]) for row in passages],
+            [(2, 3), (6, 6)],
+        )
+        first = passages[0]
+        self.assertEqual(first["measure_count"], 2)
+        self.assertEqual(first["hits"], 18)
+        self.assertEqual(first["peak_measure"], 3)
+        self.assertEqual(first["peak_nps"], 5.0)
+        self.assertEqual(first["average_nps"], 4.5)
+        self.assertTrue(first["contains_gogo"])
+        self.assertEqual(first["gogo_measure_count"], 1)
+
+    def test_dense_passages_are_empty_without_usable_timing(self):
+        self.assertEqual(build_dense_passages(metrics(density={"average_measure_nps": None, "measures": []})), [])
+        self.assertEqual(build_dense_passages(metrics(density={"average_measure_nps": 0, "measures": []})), [])
+
+    def test_density_peak_tag_includes_derived_passage_evidence_when_available(self):
+        data = metrics(density={
+            "average_measure_nps": 1.625,
+            "maximum_measure_nps": 5.0,
+            "measures": [
+                {"measure": 1, "hits": 0, "duration_seconds": 2.0, "nps": 0.0},
+                {"measure": 2, "hits": 8, "duration_seconds": 2.0, "nps": 4.0},
+                {"measure": 3, "hits": 10, "duration_seconds": 2.0, "nps": 5.0},
+                {"measure": 4, "hits": 0, "duration_seconds": 2.0, "nps": 0.0},
+                {"measure": 5, "hits": 0, "duration_seconds": 2.0, "nps": 0.0},
+                {"measure": 6, "hits": 8, "duration_seconds": 2.0, "nps": 4.0},
+                {"measure": 7, "hits": 0, "duration_seconds": 2.0, "nps": 0.0},
+                {"measure": 8, "hits": 0, "duration_seconds": 2.0, "nps": 0.0},
+            ],
+        })
+        tag = self.labels(data)["Density Peaks"]
+        self.assertEqual(tag["evidence"]["passage_count"], 2)
+        self.assertEqual(tag["evidence"]["passages"][0]["start_measure"], 2)
+
     def test_no_density_tag_when_measure_samples_are_insufficient(self):
         result = self.labels(metrics(timing={"measure_count": 1}, density={
             "average_measure_nps": 2.0, "maximum_measure_nps": 9.0,
@@ -163,12 +215,15 @@ LEVEL:9
             self.assertEqual(first[0]["error"], "")
             course = first[0]["analysis"]["courses"][0]
             self.assertIn("tags", course)
+            self.assertIn("dense_passages", course["common"]["density"])
             self.assertIn("Branching", [tag["label"] for tag in course["tags"]])
             self.assertIn("tags", course["branch_sections"][0]["branches"]["N"])
+            self.assertIn("dense_passages", course["branch_sections"][0]["branches"]["N"]["metrics"]["density"])
             self.assertIn("tags", course["branch_sections"][0]["branches"]["E"])
             record_path = next(analysis_dir.glob("chart_*.json"))
             persisted = json.loads(record_path.read_text(encoding="utf-8"))
             self.assertNotIn("tags", persisted["courses"][0])
+            self.assertNotIn("dense_passages", persisted["courses"][0]["common"]["density"])
             second = analyze_chart_paths([chart], songs, analysis_dir)
             self.assertTrue(second[0]["cached"])
             self.assertIn("tags", second[0]["analysis"]["courses"][0])

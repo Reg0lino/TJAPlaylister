@@ -15,6 +15,7 @@ class NativeDnaWindowUiContractTests(unittest.TestCase):
         cls.pattern = (QML / "PatternFinderWindow.qml").read_text(encoding="utf-8")
         cls.chart = (QML / "ChartDnaWindow.qml").read_text(encoding="utf-8")
         cls.button = (QML / "DnaFlatButton.qml").read_text(encoding="utf-8")
+        cls.app = (ROOT / "tja_playlister_app.py").read_text(encoding="utf-8")
 
     def test_main_hosts_two_independent_nonmodal_window_components(self):
         self.assertIn("PatternFinderWindow {", self.main)
@@ -101,6 +102,12 @@ class NativeDnaWindowUiContractTests(unittest.TestCase):
         self.assertIn("hostWindow.baseFontScale", self.button)
         self.assertIn("hostWindow.textMain", self.button)
         self.assertIn("ToolTip.visible", self.button)
+
+    def test_playlist_entries_offer_a_dna_profile_action(self):
+        self.assertIn('glyph: "DNA"', self.main)
+        self.assertIn("compactText: true", self.main)
+        self.assertIn("bridge.analyzePlaylistSong(index)", self.main)
+        self.assertIn("def analyzePlaylistSong(self, index: int)", self.app)
 
 
 if __name__ == "__main__":

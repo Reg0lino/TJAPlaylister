@@ -1298,15 +1298,17 @@ ApplicationWindow {
         id: actionControl
         property string glyph: ""
         property color accent: window.blue
-        implicitWidth: 34
+        property bool compactText: false
+        implicitWidth: compactText ? 40 : 34
         implicitHeight: 32
         padding: 0
         hoverEnabled: true
         contentItem: Text {
             text: actionControl.glyph
             color: actionControl.enabled ? window.textMain : "#777777"
-            font.family: "Segoe UI Emoji"
-            font.pixelSize: Math.round(16 * window.baseFontScale)
+            font.family: actionControl.compactText ? "Segoe UI" : "Segoe UI Emoji"
+            font.pixelSize: Math.round((actionControl.compactText ? 9 : 16) * window.baseFontScale)
+            font.bold: actionControl.compactText
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
         }
@@ -1499,10 +1501,10 @@ ApplicationWindow {
                         onClicked: { tagFinderDialog.chooseDefaultScope(); tagFinderDialog.refreshData(); tagFinderDialog.open() }
                     }
                     FlatButton {
-                        text: "◎ PATTERN FINDER"
+                        text: "◎ DNA EXPLORER"
                         accent: window.taikoYellow
                         enabled: !bridge.isBusy && !bridge.patternFinderBusy
-                        ToolTip.text: "Search overlapping note patterns across the complete installed Songs library"
+                        ToolTip.text: "Explore recurring rhythm signatures across selected tracks, playlists, or the entire Songs library"
                         onClicked: { patternFinderDialog.refreshData(); patternFinderDialog.show() }
                     }
                 }
@@ -1887,7 +1889,7 @@ ApplicationWindow {
                                                     border.width: 1
                                                     radius: 0
                                                 }
-                                                ToolTip.text: "Open this song's saved CHART DNA metrics, tags, patterns and occurrence positions"
+                                                ToolTip.text: "Open this song's DNA Profile: chart metrics, descriptive tags, rhythm patterns, and exact occurrence locations"
                                                 ToolTip.visible: hovered
                                                 ToolTip.delay: 450
                                                 onClicked: bridge.analyzeChart(model.identity)
@@ -2145,7 +2147,7 @@ ApplicationWindow {
                             }
                             FlatButton { text: "SELECT ALL"; accent: window.taikoYellow; quiet: true; enabled: playlistList.count > 0; onClicked: bridge.selectAllPlaylistSongs() }
                             FlatButton { text: "CLEAR"; accent: window.line; quiet: true; enabled: bridge.playlistSelectedCount > 0; onClicked: bridge.clearPlaylistSongSelection() }
-                            FlatButton { text: "PATTERN FINDER"; accent: window.blue; enabled: playlistList.count > 0 || bridge.selectedCount > 0; onClicked: patternFinderDialog.show() }
+                            FlatButton { text: "DNA EXPLORER"; accent: window.blue; enabled: playlistList.count > 0 || bridge.selectedCount > 0; onClicked: patternFinderDialog.show() }
                         }
 
                         Rectangle {
@@ -2315,7 +2317,7 @@ ApplicationWindow {
                                                 acceptedButtons: Qt.LeftButton
                                                 onTapped: bridge.setPlaylistSongSelected(index, !model.selected)
                                             }
-                                            ToolTip.text: "Select this playlist track for a focused Pattern Finder scan"
+                                            ToolTip.text: "Select this playlist track for a focused DNA Explorer scan"
                                         }
                                         Text { text: (index + 1).toString().padStart(2, "0"); color: window.taikoRed; font.pixelSize: Math.round(11 * window.baseFontScale); font.bold: true; Layout.preferredWidth: 24 }
                                         ColumnLayout {
@@ -2323,6 +2325,14 @@ ApplicationWindow {
                                             spacing: 3
                                             Text { text: model.title; color: window.textMain; font.pixelSize: Math.round(12 * window.baseFontScale); font.bold: true; elide: Text.ElideRight; Layout.fillWidth: true }
                                             Text { text: model.subtitle.length ? model.subtitle : (model.available ? "(no subtitle)" : "Not found in current catalog"); color: model.available ? window.muted : window.taikoYellow; font.pixelSize: Math.round(10 * window.baseFontScale); elide: Text.ElideRight; Layout.fillWidth: true }
+                                        }
+                                        SongActionButton {
+                                            glyph: "DNA"
+                                            compactText: true
+                                            accent: window.taikoYellow
+                                            enabled: model.available && !bridge.chartAnalysisBusy
+                                            ToolTip.text: "Open this playlist track's DNA Profile"
+                                            onClicked: bridge.analyzePlaylistSong(index)
                                         }
                                         SongActionButton { glyph: "📂"; accent: window.taikoYellow; enabled: model.available; ToolTip.text: "Open the folder containing this TJA chart"; onClicked: bridge.openPlaylistSongFolder(index) }
                                         SongActionButton { glyph: "▶"; accent: window.blue; enabled: model.available; ToolTip.text: "Play this chart's associated audio"; onClicked: bridge.playPlaylistSong(index) }
