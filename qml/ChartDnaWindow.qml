@@ -25,6 +25,7 @@ Window {
         property int courseIndex: 0
         property int scopeIndex: 0
         property int patternKindIndex: 0
+        property int meterThresholdPercent: 20
         property string selectedPatternSignature: ""
         property var selectedRecord: records.length > sourceIndex ? records[sourceIndex] : null
         property var courseList: selectedRecord && selectedRecord.analysis ? selectedRecord.analysis.courses : []
@@ -34,6 +35,7 @@ Window {
             density: { average_nps: null, average_measure_nps: null, maximum_measure_nps: null },
             streams: { triples: 0, quads: 0, longest_run: 0, long_stream_count: 0, triple_patterns: ({}), quad_patterns: ({}), triple_occurrences: [], quad_occurrences: [] },
             timing: { measure_count: 0, base_bpm: null, final_bpm: null, bpm_changes: 0, scroll_changes: 0, gogo_blocks: 0 },
+            meter: { total_bars: 0, signatures: [], three_four_bars: 0, three_four_percentage: 0, odd_meter_bars: 0, odd_meter_percentage: 0, three_four_signatures: [], odd_meter_signatures: [] },
             special_notes: { rolls: 0, big_rolls: 0, balloons: 0, kusudama: 0 }
         })
 
@@ -96,6 +98,10 @@ Window {
             if (scopeIndex >= scopeChoices.length)
                 scopeIndex = 0
             selectedPatternSignature = ""
+        }
+
+        function meterThresholdStatus(value) {
+            return Number(value || 0) >= meterThresholdPercent ? "MEETS THRESHOLD" : "BELOW THRESHOLD"
         }
 
         function patternRows() {
@@ -373,6 +379,58 @@ Window {
                             text: "No descriptive tags meet the current evidence rules for this path."
                             color: hostWindow.muted
                             font.pixelSize: Math.round(13 * hostWindow.baseFontScale)
+                        }
+                    }
+
+                    Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: hostWindow.line }
+                    Text { text: "TIME SIGNATURE MIX"; color: hostWindow.taikoYellow; font.bold: true; font.pixelSize: Math.round(15 * hostWindow.baseFontScale) }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Text {
+                            Layout.fillWidth: true
+                            text: "Minimum usage threshold"
+                            color: hostWindow.textSecondary
+                            font.pixelSize: Math.round(12 * hostWindow.baseFontScale)
+                        }
+                        Slider {
+                            id: chartAnalysisMeterThresholdSlider
+                            Layout.preferredWidth: 210
+                            from: 1
+                            to: 100
+                            stepSize: 1
+                            value: chartAnalysisDialog.meterThresholdPercent
+                            onMoved: chartAnalysisDialog.meterThresholdPercent = Math.round(value)
+                        }
+                        Text {
+                            Layout.preferredWidth: 46
+                            text: chartAnalysisDialog.meterThresholdPercent + "%"
+                            color: hostWindow.textBright
+                            font.bold: true
+                            font.pixelSize: Math.round(13 * hostWindow.baseFontScale)
+                        }
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        text: "3/4 use  " + chartAnalysisDialog.metrics.meter.three_four_bars + "/" + chartAnalysisDialog.metrics.meter.total_bars + " bars  ·  " + Number(chartAnalysisDialog.metrics.meter.three_four_percentage || 0).toFixed(1) + "%  ·  " + chartAnalysisDialog.meterThresholdStatus(chartAnalysisDialog.metrics.meter.three_four_percentage)
+                        color: Number(chartAnalysisDialog.metrics.meter.three_four_percentage || 0) >= chartAnalysisDialog.meterThresholdPercent ? hostWindow.taikoYellow : hostWindow.textSecondary
+                        font.pixelSize: Math.round(13 * hostWindow.baseFontScale)
+                        wrapMode: Text.WordWrap
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        text: "Odd-meter use  " + chartAnalysisDialog.metrics.meter.odd_meter_bars + "/" + chartAnalysisDialog.metrics.meter.total_bars + " bars  ·  " + Number(chartAnalysisDialog.metrics.meter.odd_meter_percentage || 0).toFixed(1) + "%  ·  " + chartAnalysisDialog.meterThresholdStatus(chartAnalysisDialog.metrics.meter.odd_meter_percentage)
+                        color: Number(chartAnalysisDialog.metrics.meter.odd_meter_percentage || 0) >= chartAnalysisDialog.meterThresholdPercent ? hostWindow.taikoYellow : hostWindow.textSecondary
+                        font.pixelSize: Math.round(13 * hostWindow.baseFontScale)
+                        wrapMode: Text.WordWrap
+                    }
+                    Repeater {
+                        model: chartAnalysisDialog.metrics.meter.signatures || []
+                        delegate: Text {
+                            Layout.fillWidth: true
+                            text: modelData.signature + "  ·  " + modelData.bars + " bars  ·  " + Number(modelData.percentage || 0).toFixed(1) + "%" + (modelData.family === "three_four" ? "  [3/4]" : modelData.family === "odd" ? "  [ODD]" : "")
+                            color: hostWindow.muted
+                            font.pixelSize: Math.round(12 * hostWindow.baseFontScale)
+                            wrapMode: Text.WordWrap
                         }
                     }
 

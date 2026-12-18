@@ -41,6 +41,13 @@ class ChartDnaUiContractTests(unittest.TestCase):
         self.assertIn("modelData.reason", self.qml)
         self.assertIn("Low / Medium / High density bands will be calibrated", self.qml)
 
+    def test_meter_mix_threshold_and_3_4_odd_metrics_are_present(self):
+        self.assertIn('TIME SIGNATURE MIX', self.qml)
+        self.assertIn('meterThresholdPercent', self.qml)
+        self.assertIn('three_four_percentage', self.qml)
+        self.assertIn('odd_meter_percentage', self.qml)
+        self.assertIn('Minimum usage threshold', self.qml)
+
     def test_scope_and_pattern_selection_reset_on_course_changes(self):
         self.assertGreaterEqual(self.qml.count("scopeIndex = 0"), 2)
         self.assertIn("selectedPatternSignature = \"\"", self.qml)

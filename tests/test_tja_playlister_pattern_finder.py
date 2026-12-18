@@ -5,6 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from tja_playlister_analysis import analyze_tja_text
 from tja_playlister_chart_dna import analyze_chart_paths, iter_analyzed_chart_paths
 from tja_playlister_chart_dna_tags import classify_chart_metrics
 from tja_playlister_pattern_finder import (
@@ -63,6 +64,18 @@ def chart_result(path: str, *, title: str | None = None, metric=None, courses=No
 
 
 class PatternFinderIndexTests(unittest.TestCase):
+    def test_big_and_small_note_sizes_aggregate_as_the_same_rhythm(self):
+        small = analyze_tja_text("""TITLE:Small Don Chart\nBPM:120\nCOURSE:Oni\nLEVEL:9\n#START\n1111,\n#END\n""")
+        big = analyze_tja_text("""TITLE:Big Don Chart\nBPM:120\nCOURSE:Oni\nLEVEL:9\n#START\n3333,\n#END\n""")
+        index = build_pattern_finder_index([
+            {"source_path": "Small Don.tja", "cached": False, "error": "", "analysis": small},
+            {"source_path": "Big Don.tja", "cached": False, "error": "", "analysis": big},
+        ])
+        pattern = next(item for item in index["patterns"] if item["kind"] == "Quads" and item["signature"] == "DDDD")
+        self.assertEqual(pattern["count"], 2)
+        self.assertEqual(pattern["chart_count"], 2)
+        self.assertEqual(pattern["match_count"], 2)
+
     def test_aggregates_signature_count_and_physical_chart_count(self):
         first = chart_result("Pack A/Chart.tja", metric=metrics({"DKD": 3}, [occurrence(1, 0)]))
         second = chart_result("Pack B/Chart copy.tja", metric=metrics({"DKD": 5}, [occurrence(2, 4)]), cached=True)

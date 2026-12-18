@@ -2,6 +2,25 @@
 
 Notable changes to TJAPlaylister are recorded here. This is a project changelog, not an exhaustive commit log.
 
+## 2026-12-18 — CHART DNA meter detection
+
+### Added
+- Per-course and per-branch measure counts for each notated time signature, with percentage-of-bars breakdowns.
+- Dedicated 3/4 and odd-meter usage metrics, plus an adjustable percentage threshold in the Chart DNA report.
+- Meter changes are applied at the correct measure boundary, including changes declared partway through a measure.
+
+### Fixed
+- Corrected the Sprint 1 overlapping-pattern test: the normalized stream D-D-K-D-K contains DDK, DKD, and KDK triples, each once.
+- Bumped the analysis schema/analyzer versions so old cached records are rebuilt with meter data.
+
+## 2026-12-18 — Pattern rhythm normalization
+
+### Improved
+- Pattern Finder signatures now normalize Don/Big Don to D and Ka/Big Ka to K, so note size no longer splits otherwise identical rhythms.
+- CHART DNA retains the original note types and big-note positions/counts on individual run and pattern occurrences, alongside the existing chart-level big-note metrics.
+- Analysis schema and analyzer versions were bumped so previously cached chart records are safely reanalyzed under the new signature semantics.
+- Added analyzer and Pattern Finder regression coverage for size-independent matching and preserved note-size details.
+
 ## 2026-12-18 — Smart Batch Import
 
 ### Added

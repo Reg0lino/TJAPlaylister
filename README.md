@@ -61,6 +61,7 @@ It scans the installed Songs library, provides search and metadata filters, and 
 
 - Analyzes physical TJA files without modifying the source charts.
 - Records chart metadata, course metrics, branch-specific metrics, note composition, density, timing changes, special notes, and detected note-stream patterns.
+- Tracks each course/branch's time-signature mix by bar count and percentage, including dedicated 3/4 and odd-meter shares; the Chart DNA view has an adjustable minimum-usage threshold.
 - Stores one deterministic JSON record per physical TJA file. Records are validated against the source file's SHA-256 fingerprint, file size, schema version, and analyzer version before reuse.
 - Reuses valid cached records on later scans. Changed charts or incompatible analyzer/schema versions are treated as cache misses and reanalyzed.
 - Writes a lightweight `analysis_manifest.json` containing cache coverage and the most recent analysis summary. Individual chart JSON records remain authoritative.
@@ -68,7 +69,7 @@ It scans the installed Songs library, provides search and metadata filters, and 
 
 ### Pattern Finder and Tag Finder
 
-- Pattern Finder aggregates cross-chart triple and quad note signatures, including course/branch matches and occurrence locations.
+- Pattern Finder aggregates cross-chart triple and quad rhythm signatures, treating Don/Big Don as D and Ka/Big Ka as K while retaining occurrence-level note-size details.
 - Analysis can be scoped to selected playlist tracks, the current playlist, selected catalog tracks, or the entire library. A whole-library scan is only run when explicitly selected.
 - Selected matching charts can be added to the current playlist without changing existing playlist order or adding duplicate entries.
 - Tag Finder applies explainable chart-metric classification rules and supports combined tag matching with ANY or ALL logic.

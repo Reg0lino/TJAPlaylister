@@ -14,11 +14,12 @@ import re
 from collections import Counter
 from copy import deepcopy
 from dataclasses import dataclass
+from fractions import Fraction
 from pathlib import Path
 from typing import Any, Iterable
 
-SCHEMA_VERSION = 1
-ANALYZER_VERSION = 1
+SCHEMA_VERSION = 3
+ANALYZER_VERSION = 3
 __all__ = ["SCHEMA_VERSION", "ANALYZER_VERSION", "AnalysisError", "analyze_tja_file", "analyze_tja_text"]
 
 HIT_TYPES = {
@@ -345,9 +346,13 @@ class _Clock:
     beat: float = 0.0
     measure_index: int = 0
     measure_beats: float = 4.0
+    meter_numerator: float = 4.0
+    meter_denominator: float = 4.0
     scroll: float = 1.0
     gogo: bool = False
     next_measure_beats: float | None = None
+    next_meter_numerator: float | None = None
+    next_meter_denominator: float | None = None
 
 
 @dataclass
@@ -373,6 +378,7 @@ class _MetricsBucket:
         self.run_histogram = Counter()
         self.current_run: list[dict[str, Any]] = []
         self.measure_records: list[dict[str, Any]] = []
+        self.meter_bars: Counter = Counter()
         self.bpm_events: list[dict[str, Any]] = []
         self.scroll_events: list[dict[str, Any]] = []
         self.delay_events: list[dict[str, Any]] = []
@@ -460,7 +466,12 @@ class _MetricsBucket:
         for size, name in ((3, "triples"), (4, "quads")):
             for start_index in range(max(0, length - size + 1)):
                 window = run[start_index:start_index + size]
-                signature = _pattern_signature([event["type"] for event in window])
+                note_types = [event["type"] for event in window]
+                signature = _rhythm_signature(note_types)
+                big_note_positions = [
+                    index for index, note_type in enumerate(note_types)
+                    if note_type in {"BD", "BK"}
+                ]
                 beat_intervals = [
                     _round(window[i + 1]["beat"] - window[i]["beat"])
                     for i in range(size - 1)
@@ -474,6 +485,9 @@ class _MetricsBucket:
                 self.rhythm_counts[name][f"{signature}|{rhythm_key}"] += 1
                 self.occurrences[name].append({
                     "signature": signature,
+                    "note_types": note_types,
+                    "big_note_positions": big_note_positions,
+                    "big_note_count": len(big_note_positions),
                     "start_measure": window[0]["measure"],
                     "start_slot": window[0]["slot"],
                     "end_measure": window[-1]["measure"],
@@ -484,8 +498,10 @@ class _MetricsBucket:
                     "end_seconds": _round(window[-1]["seconds"]),
                     "intervals_beats": beat_intervals,
                     "intervals_seconds": second_intervals,
-                    "context_before": [event["type"] for event in run[max(0, start_index - 2):start_index]],
-                    "context_after": [event["type"] for event in run[start_index + size:start_index + size + 2]],
+                    "context_before": [_rhythm_token(event["type"]) for event in run[max(0, start_index - 2):start_index]],
+                    "context_after": [_rhythm_token(event["type"]) for event in run[start_index + size:start_index + size + 2]],
+                    "context_before_note_types": [event["type"] for event in run[max(0, start_index - 2):start_index]],
+                    "context_after_note_types": [event["type"] for event in run[start_index + size:start_index + size + 2]],
                     "bpms": [event["bpm"] for event in window],
                     "scrolls": [event["scroll"] for event in window],
                     "gogo": all(bool(event["gogo"]) for event in window),
@@ -515,8 +531,13 @@ class _MetricsBucket:
         if check_gogo and clock.gogo:
             warnings.append("Go-Go section is still active at the end of this chart segment.")
 
-    def add_measure(self, measure_index: int, hits: int, beats: float, seconds: float, gogo: bool) -> None:
+    def add_measure(
+        self, measure_index: int, hits: int, beats: float, seconds: float, gogo: bool,
+        meter_numerator: float, meter_denominator: float,
+    ) -> None:
         nps = hits / seconds if seconds > 0 else None
+        meter_label = f"{_format_number(meter_numerator)}/{_format_number(meter_denominator)}"
+        self.meter_bars[meter_label] += 1
         self.measure_records.append({
             "measure": measure_index,
             "hits": hits,
@@ -543,6 +564,24 @@ class _MetricsBucket:
         triple_total = sum(self.pattern_counts["triples"].values())
         quad_total = sum(self.pattern_counts["quads"].values())
         average_nps = total_hits / self.total_measure_seconds if self.total_measure_seconds > 0 else None
+        total_meter_bars = sum(self.meter_bars.values())
+        meter_rows: list[dict[str, Any]] = []
+        three_four_bars = 0
+        odd_meter_bars = 0
+        for signature, count in sorted(self.meter_bars.items()):
+            raw_num, raw_den = signature.split("/", 1)
+            family, normalized = _meter_family(raw_num, raw_den)
+            percentage = _round(count * 100.0 / total_meter_bars) if total_meter_bars else 0.0
+            meter_rows.append({
+                "signature": signature, "normalized_signature": normalized,
+                "family": family, "bars": int(count), "percentage": percentage,
+            })
+            if family == "three_four":
+                three_four_bars += count
+            elif family == "odd":
+                odd_meter_bars += count
+        three_four_signatures = [row for row in meter_rows if row["family"] == "three_four"]
+        odd_meter_signatures = [row for row in meter_rows if row["family"] == "odd"]
         return {
             "notes": {
                 "total_hits": total_hits,
@@ -556,6 +595,16 @@ class _MetricsBucket:
                 "ka_ratio": _round(ka_total / total_hits) if total_hits else 0.0,
                 "small_ratio": _round((small_don + small_ka) / total_hits) if total_hits else 0.0,
                 "big_ratio": _round((big_don + big_ka) / total_hits) if total_hits else 0.0,
+            },
+            "meter": {
+                "total_bars": total_meter_bars,
+                "signatures": meter_rows,
+                "three_four_bars": int(three_four_bars),
+                "three_four_percentage": _round(three_four_bars * 100.0 / total_meter_bars) if total_meter_bars else 0.0,
+                "three_four_signatures": three_four_signatures,
+                "odd_meter_bars": int(odd_meter_bars),
+                "odd_meter_percentage": _round(odd_meter_bars * 100.0 / total_meter_bars) if total_meter_bars else 0.0,
+                "odd_meter_signatures": odd_meter_signatures,
             },
             "special_notes": {
                 "rolls": self.rolls["roll"],
@@ -669,6 +718,8 @@ def _analyze_elements(
             or branch_clocks[name].scroll != branch_clocks[chosen_branch].scroll
             or branch_clocks[name].gogo != branch_clocks[chosen_branch].gogo
             or branch_clocks[name].measure_beats != branch_clocks[chosen_branch].measure_beats
+            or branch_clocks[name].meter_numerator != branch_clocks[chosen_branch].meter_numerator
+            or branch_clocks[name].meter_denominator != branch_clocks[chosen_branch].meter_denominator
             or branch_clocks[name].measure_index != branch_clocks[chosen_branch].measure_index
             for name, _ in endings
         ):
@@ -731,6 +782,19 @@ def _analyze_lines(
     bucket.finalize_pending_elapsed()
 
 
+def _advance_next_measure(clock: _Clock) -> None:
+    if clock.next_measure_beats is None:
+        return
+    clock.measure_beats = clock.next_measure_beats
+    clock.next_measure_beats = None
+    if clock.next_meter_numerator is not None:
+        clock.meter_numerator = clock.next_meter_numerator
+        clock.next_meter_numerator = None
+    if clock.next_meter_denominator is not None:
+        clock.meter_denominator = clock.next_meter_denominator
+        clock.next_meter_denominator = None
+
+
 def _process_measure(
     slots: list[str],
     controls: list[_Control],
@@ -766,11 +830,12 @@ def _process_measure(
         rest_seconds = 60.0 * rest_beats / clock.bpm if clock.bpm and clock.bpm > 0 else 0.0
         clock.beat += rest_beats
         clock.seconds += rest_seconds
-        bucket.add_measure(measure_index, 0, rest_beats, clock.seconds - start_seconds, clock.gogo)
+        bucket.add_measure(
+            measure_index, 0, rest_beats, clock.seconds - start_seconds, clock.gogo,
+            clock.meter_numerator, clock.meter_denominator,
+        )
         clock.measure_index += 1
-        if clock.next_measure_beats is not None:
-            clock.measure_beats = clock.next_measure_beats
-            clock.next_measure_beats = None
+        _advance_next_measure(clock)
         return
 
     for slot_index in range(slot_count + 1):
@@ -811,11 +876,12 @@ def _process_measure(
 
     measure_beats = clock.beat - start_beat
     measure_seconds = clock.seconds - start_seconds
-    bucket.add_measure(measure_index, hits, measure_beats, measure_seconds, gogo_during_measure)
+    bucket.add_measure(
+        measure_index, hits, measure_beats, measure_seconds, gogo_during_measure,
+        clock.meter_numerator, clock.meter_denominator,
+    )
     clock.measure_index += 1
-    if clock.next_measure_beats is not None:
-        clock.measure_beats = clock.next_measure_beats
-        clock.next_measure_beats = None
+    _advance_next_measure(clock)
 
 
 
@@ -867,8 +933,12 @@ def _apply_control_for_measure(
         beats = numerator / denominator * 4.0
         if slot_index == 0:
             clock.measure_beats = beats
+            clock.meter_numerator = numerator
+            clock.meter_denominator = denominator
         else:
             clock.next_measure_beats = beats
+            clock.next_meter_numerator = numerator
+            clock.next_meter_denominator = denominator
             if slot_index < slot_count:
                 warnings.append(f"Line {control.line_number}: #MEASURE appears inside a measure; its time signature is applied to the next measure.")
     elif name == "GOGOSTART":
@@ -879,6 +949,43 @@ def _apply_control_for_measure(
         clock.gogo = False
     elif name == "SECTION":
         bucket.section_count += 1
+
+
+def _rhythm_token(token: str) -> str:
+    """Return the Don/Ka rhythm identity, deliberately ignoring note size."""
+    return {"BD": "D", "BK": "K"}.get(str(token), str(token))
+
+
+def _rhythm_signature(tokens: list[str]) -> str:
+    """Build a Pattern Finder signature from rhythm-only note identities."""
+    return _pattern_signature([_rhythm_token(token) for token in tokens])
+
+
+_ODD_METER_NUMERATORS = {5, 7, 9, 11, 13, 15, 17, 19, 21}
+
+
+def _meter_fraction(numerator: str, denominator: str) -> Fraction | None:
+    try:
+        num = Fraction(str(numerator))
+        den = Fraction(str(denominator))
+        if num <= 0 or den <= 0:
+            return None
+        return num / den
+    except (ValueError, ZeroDivisionError):
+        return None
+
+
+def _meter_family(numerator: str, denominator: str) -> tuple[str, str]:
+    fraction = _meter_fraction(numerator, denominator)
+    if fraction is None:
+        return "other", f"{numerator}/{denominator}"
+    normalized = f"{fraction.numerator}/{fraction.denominator}"
+    # 3/4 is intentionally exact: 6/8 is a different notated meter.
+    if Fraction(str(numerator)) == 3 and Fraction(str(denominator)) == 4:
+        return "three_four", normalized
+    if fraction.denominator in {4, 8} and fraction.numerator in _ODD_METER_NUMERATORS:
+        return "odd", normalized
+    return "other", normalized
 
 
 def _pattern_signature(tokens: list[str]) -> str:
@@ -903,7 +1010,10 @@ def _counter_dict(counter: Counter) -> dict[str, int]:
 def _run_location(run: list[dict[str, Any]]) -> dict[str, Any]:
     return {
         "length": len(run),
-        "signature": _pattern_signature([event["type"] for event in run]),
+        "signature": _rhythm_signature([event["type"] for event in run]),
+        "note_types": [event["type"] for event in run],
+        "big_note_positions": [index for index, event in enumerate(run) if event["type"] in {"BD", "BK"}],
+        "big_note_count": sum(1 for event in run if event["type"] in {"BD", "BK"}),
         "start_measure": run[0]["measure"],
         "start_slot": run[0]["slot"],
         "end_measure": run[-1]["measure"],

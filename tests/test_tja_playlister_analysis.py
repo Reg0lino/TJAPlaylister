@@ -55,17 +55,64 @@ LEVEL:9
         self.assertEqual(streams["long_stream_count"], 1)
         self.assertEqual(streams["triples"], 3)
         self.assertEqual(streams["quads"], 2)
-        self.assertEqual(streams["triple_patterns"], {
-            "DDK": 1,
-            "D-K-BD": 1,
-            "K-BD-BK": 1,
-        })
-        self.assertEqual(streams["quad_patterns"], {
-            "D-D-K-BD": 1,
-            "D-K-BD-BK": 1,
-        })
+        self.assertEqual(streams["triple_patterns"], {"DDK": 1, "DKD": 1, "KDK": 1})
+        self.assertEqual(streams["quad_patterns"], {"DDKD": 1, "DKDK": 1})
+        self.assertEqual(streams["triple_occurrences"][1]["note_types"], ["D", "K", "BD"])
+        self.assertEqual(streams["triple_occurrences"][1]["big_note_positions"], [2])
+        self.assertEqual(streams["triple_occurrences"][1]["big_note_count"], 1)
+        self.assertEqual(streams["quad_occurrences"][1]["note_types"], ["D", "K", "BD", "BK"])
+        self.assertEqual(streams["quad_occurrences"][1]["big_note_positions"], [2, 3])
+
         self.assertEqual(len(streams["triple_occurrences"]), 3)
         self.assertEqual(streams["triple_occurrences"][0]["intervals_beats"], [0.8, 0.8])
+
+    def test_big_and_small_notes_share_rhythm_signatures_without_losing_note_size(self) -> None:
+        result = analyze_tja_text("""BPM:120
+COURSE:Oni
+LEVEL:9
+#START
+1122,
+3344,
+#END
+""")
+        metrics = course_metrics(result)["common"]
+        streams = metrics["streams"]
+        self.assertEqual(streams["quad_patterns"]["DDKK"], 2)
+        matching = [item for item in streams["quad_occurrences"] if item["signature"] == "DDKK"]
+        self.assertEqual(len(matching), 2)
+        self.assertEqual(matching[0]["note_types"], ["D", "D", "K", "K"])
+        self.assertEqual(matching[0]["big_note_positions"], [])
+        self.assertEqual(matching[1]["note_types"], ["BD", "BD", "BK", "BK"])
+        self.assertEqual(matching[1]["big_note_positions"], [0, 1, 2, 3])
+        self.assertEqual(matching[1]["big_note_count"], 4)
+        notes = metrics["notes"]
+        self.assertEqual((notes["small_don"], notes["small_ka"], notes["big_don"], notes["big_ka"]), (2, 2, 2, 2))
+
+    def test_meter_breakdown_reports_mixed_three_four_and_four_four_percentages(self) -> None:
+        result = analyze_tja_text("BPM:120\nCOURSE:Oni\nLEVEL:9\n#START\n1111,\n#MEASURE 3/4\n111,\n111,\n#MEASURE 4/4\n1111,\n#END")
+        meter = course_metrics(result)["common"]["meter"]
+        self.assertEqual(meter["total_bars"], 4)
+        self.assertEqual(meter["three_four_bars"], 2)
+        self.assertEqual(meter["three_four_percentage"], 50.0)
+        self.assertEqual(meter["odd_meter_bars"], 0)
+        self.assertEqual({row["signature"]: row["bars"] for row in meter["signatures"]}, {"3/4": 2, "4/4": 2})
+
+    def test_odd_meter_percentage_counts_multiple_signatures_and_equivalent_fractions(self) -> None:
+        result = analyze_tja_text("BPM:120\nCOURSE:Oni\nLEVEL:9\n#START\n1111,\n#MEASURE 7/8\n1111111,\n#MEASURE 10/8\n1111111111,\n#MEASURE 4/4\n1111,\n#END")
+        meter = course_metrics(result)["common"]["meter"]
+        self.assertEqual(meter["total_bars"], 4)
+        self.assertEqual(meter["odd_meter_bars"], 2)
+        self.assertEqual(meter["odd_meter_percentage"], 50.0)
+        odd = {row["signature"]: row["normalized_signature"] for row in meter["odd_meter_signatures"]}
+        self.assertEqual(odd, {"7/8": "7/8", "10/8": "5/4"})
+        self.assertEqual(meter["three_four_bars"], 0)
+
+    def test_measure_change_inside_a_bar_applies_to_the_following_bar(self) -> None:
+        result = analyze_tja_text("BPM:120\nCOURSE:Oni\nLEVEL:9\n#START\n11\n#MEASURE 3/4\n11,\n111,\n#END")
+        meter = course_metrics(result)["common"]["meter"]
+        self.assertEqual(meter["total_bars"], 2)
+        self.assertEqual({row["signature"]: row["bars"] for row in meter["signatures"]}, {"3/4": 1, "4/4": 1})
+        self.assertEqual(meter["three_four_percentage"], 50.0)
 
     def test_stream_continues_across_measure_boundary_and_records_locations(self) -> None:
         result = analyze_tja_text("""BPM:120

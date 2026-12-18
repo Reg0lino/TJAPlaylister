@@ -3,6 +3,7 @@
 This file tracks planned work that is intentionally not part of the current implementation.
 
 ## CHART DNA: expand analysis and Pattern Finder parameters
+- [x] Add per-bar time-signature accounting with percentages, dedicated 3/4 and odd-meter aggregates, and an adjustable Chart DNA usage threshold.
 
 The current Pattern Finder indexes triple and quad note signatures. The next major CHART DNA phase should expand the analysis vocabulary and the ways users can query it.
 
@@ -14,10 +15,17 @@ The current Pattern Finder indexes triple and quad note signatures. The next maj
 - Prefer deriving new views from existing cached metrics where possible. When stored chart payloads must change, update the analyzer/schema version deliberately and let the cache invalidate and rebuild records safely.
 - Add focused tests and representative TJA fixtures for each new parameter before exposing it in the UI.
 
+## CHART DNA: meter detection
+
+- [x] Add a dedicated 3/4 classification, separate from odd-time signatures.
+- [x] Port the standalone odd-time scanner's supported numerator/denominator rules and normalized fractions.
+- [x] Track total bars, per-meter bar counts, and percentages, with adjustable minimum usage threshold in Chart DNA.
+- [x] Add fixtures for mixed meters and #MEASURE changes.
+
 ## Pattern Finder: practice-oriented improvements
 
-- Normalize Don and Big Don as the same rhythmic note; likewise Ka and Big Ka.
-- Preserve note-size mechanics separately in CHART DNA.
+- [x] Normalize Don and Big Don as the same rhythmic note; likewise Ka and Big Ka for Pattern Finder signatures.
+- [x] Preserve note-size mechanics separately in CHART DNA, including per-occurrence note types and big-note positions.
 - Prioritize dense rhythmic passages over arbitrary short note sequences.
 - Analyze local density peaks, sustained streams, repeated runs, and Don/Ka alternation.
 - Add easier/harder alternatives and similar-rhythm practice discovery.
