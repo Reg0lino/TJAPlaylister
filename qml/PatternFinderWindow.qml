@@ -555,7 +555,7 @@ Window {
                                             quiet: true
                                             enabled: !backend.chartAnalysisBusy && !backend.patternFinderBusy
                                             ToolTip.text: "Open this matched chart's DNA Profile"
-                                            onClicked: backend.analyzeChartPath(modelData.source_path)
+                                            onClicked: backend.analyzePatternChart(modelData.source_path)
                                         }
                                         DnaFlatButton {
                                             hostWindow: patternFinderDialog.hostWindow
