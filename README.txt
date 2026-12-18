@@ -1,16 +1,31 @@
-TJAPlaylister Smart Import UI contract test repair
+TJAPlaylister — DNA Profile Entry UI Fixes
+==========================================
 
-This corrects one stale test assertion from the earlier Smart Batch Import patch.
-The old test expected unique exact matches to be preselected in the review dialog.
-The current intended behaviour is to accept a unique exact match immediately and
-omit it from the review list. Ambiguous/fuzzy candidates remain available for review.
+Source baseline: Reg0lino/TJAPlaylister, main branch.
 
-Run from PowerShell:
+Includes:
+- DNA action on each available playlist entry.
+- DNA action on each DNA Explorer matching-chart result.
+- Safe path-to-catalog resolution for Explorer result actions, reusing the
+  existing Chart DNA analysis worker and profile window.
+- DNA Explorer pattern filter defaults to ALL; TRIPLES and QUADS remain
+  individually selectable.
+- Repairs the exact adjacent duplicate _on_chart_analysis_progress method
+  header shown in the reported local IndentationError.
+- Adds a focused UI contract test.
 
-powershell -NoProfile -ExecutionPolicy Bypass -File ".\Apply_Smart_Import_UI_Contract_Repair.ps1" -ProjectRoot "C:\!CODE\TJAPlaylister"
+Apply
+-----
+1. Extract this ZIP into the TJAPlaylister project root.
+2. Run from PowerShell in the project root:
 
-The patch modifies only:
-tests\test_tja_playlister_smart_import_ui_contract.py
+   .\.venv\Scripts\python.exe .\Apply_DNA_Profile_Entry_UI_Fixes.py --project-root .
 
-It backs up the original test and runs that focused module. It does not modify
-application code, icons, documentation, Git state, or playlists.
+3. Run the test suite:
+
+   .\.venv\Scripts\python.exe .\Run_TJAPlaylister_Tests.py
+
+The patcher checks its expected source anchors before writing, creates
+rollback copies under .patch_backups\DNA_Profile_Entry_UI, and parses the
+updated Python bridge before finishing. It does not change the Chart DNA
+analysis schema or invalidate cached analysis data.
